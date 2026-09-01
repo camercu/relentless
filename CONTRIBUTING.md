@@ -79,6 +79,24 @@ just ci-stable
 `just ci-stable` is informational. It helps you spot new warnings or behavior
 changes early, but the pinned `just ci` gate remains the source of truth.
 
+## Supply-chain audit
+
+`just lint-deny` checks advisories, licenses and sources across the whole
+dependency graph, and duplicate versions (`bans`) across the shipped graph
+only — `--exclude-dev`, because duplicate versions cost the crates we ship,
+while the dev graph tracks upstream transitions this crate cannot unify.
+
+`just ci` runs it, and `.github/workflows/audit.yml` runs it again nightly.
+That second run exists because the advisory database moves on its own: a newly
+published RUSTSEC entry turns the gate red with no change here, and without the
+schedule it first surfaces as a failure on whatever unrelated pull request runs
+next.
+
+Dependabot's weekly cargo PRs only bump crates named in `Cargo.toml`, so a
+vulnerable transitive-only dependency is never among them. Keep **Dependabot
+alerts** and **security updates** enabled in the repository settings; they are
+what turn a new advisory into a lockfile PR.
+
 ## Semver and MSRV checks
 
 `just semver-check` uses `cargo-semver-checks` to verify that changes do not
