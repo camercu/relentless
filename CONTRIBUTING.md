@@ -92,9 +92,10 @@ breaking change would otherwise fail the gate and block the release.
 with the declared minimum supported Rust version and runs as part of `just ci`.
 
 `just mutants` runs a full `cargo-mutants` sweep — run it periodically to find
-test coverage gaps. `just mutants-diff [base]` mutation-tests only code changed
-since `base` (default `origin/main`), and CI runs it on every push and pull
-request as a fast gate that changed code arrives with killing tests.
+test coverage gaps; CI runs it only on demand (`gh workflow run mutants.yml`).
+`just mutants-diff [base]` mutation-tests only code changed since `base`
+(default `origin/main`), and CI runs it on each pull request as a fast gate
+that changed code arrives with killing tests.
 `.cargo/mutants.toml` enables the host-testable clock-adapter features so
 feature-gated code is covered too. When reading results, note that mutants in
 `cfg`-gated code for other targets (the wasm-only `gloo` adapter, the
