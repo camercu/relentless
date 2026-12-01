@@ -18,6 +18,9 @@ env:
 
 jobs:
   mutants:
+    # Dependabot PRs only bump dependencies; mutating unchanged code tests
+    # nothing new, so they skip this job.
+    if: github.event.pull_request.user.login != 'dependabot[bot]'
     name: Mutants
     runs-on: ubuntu-latest
     steps:
