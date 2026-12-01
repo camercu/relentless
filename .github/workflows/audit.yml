@@ -12,7 +12,7 @@ name: Audit
 # the recipe stays the single definition of the supply-chain gate.
 on:
   schedule:
-    - cron: "17 6 * * *"
+    - cron: "17 6 * * 1"
   workflow_dispatch:
 
 permissions:
