@@ -294,7 +294,7 @@ coverage-lcov:
 mutants *args:
     cargo mutants {{args}}
 
-# Mutation-test code changed since `base` (CI runs it on each PR).
+# Mutation-test code changed since `base`, untracked files included.
 [group('mutants')]
 mutants-diff base="origin/main":
     ./scripts/mutants-diff.sh '{{base}}'
