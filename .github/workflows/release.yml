@@ -88,7 +88,7 @@ jobs:
       # pinned cocogitto and cargo-semver-checks. cargo-semver-checks parses
       # rustdoc JSON, whose format tracks the compiler, so an unpinned
       # rustdoc breaks it: that is what blocked v0.18.0.
-      - uses: cachix/install-nix-action@v31
+      - uses: cachix/install-nix-action@v32
         if: steps.tip.outputs.current == 'true'
 
       # Commits and tags locally, or leaves HEAD alone when no commit
@@ -132,7 +132,7 @@ jobs:
           WANT_TAG_ID: ${{ needs.bump.outputs.tag_id }}
         run: ./scripts/ci-unbundle.sh "$RUNNER_TEMP/bump.bundle"
 
-      - uses: cachix/install-nix-action@v31
+      - uses: cachix/install-nix-action@v32
 
       # Compares the bumped crate against the newest version on
       # crates.io. A break the bump does not allow stops the release
@@ -230,7 +230,7 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/tag" "$TAG"
           echo "TAG_DIR=$RUNNER_TEMP/tag" >> "$GITHUB_ENV"
 
-      - uses: cachix/install-nix-action@v31
+      - uses: cachix/install-nix-action@v32
 
       - name: Publish to crates.io
         env:
@@ -259,7 +259,7 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/tag" "$TAG"
           echo "TAG_DIR=$RUNNER_TEMP/tag" >> "$GITHUB_ENV"
 
-      - uses: cachix/install-nix-action@v31
+      - uses: cachix/install-nix-action@v32
 
       - name: Publish the GitHub Release
         env:
