@@ -129,8 +129,18 @@ impl WaitExponential {
 impl Wait for WaitExponential {
     fn next_wait(&self, state: &RetryState) -> Duration {
         let exponent = state.attempt.saturating_sub(1);
-        let multiplier = pow_nonnegative_f64(self.base, exponent);
-        saturating_duration_mul_f64(self.initial, multiplier)
+        let nanos = self.initial.as_nanos();
+        let scaled = match (self.base, exponent) {
+            (_, 0) | (MIN_EXPONENTIAL_BASE, _) => return self.initial,
+            // Keep integer nanoseconds exact even above f64's precision limit.
+            (DEFAULT_EXPONENTIAL_BASE, _) => {
+                let factor = 1_u128.checked_shl(exponent).unwrap_or(u128::MAX);
+                nanos.saturating_mul(factor)
+            }
+            // Float casts saturate on overflow and map 0 * infinity to zero.
+            (base, _) => (nanos as f64 * pow_nonnegative_f64(base, exponent)) as u128,
+        };
+        duration_from_nanos_saturating(scaled)
     }
 }
 
@@ -151,47 +161,17 @@ fn saturating_duration_mul(dur: Duration, mul: u32) -> Duration {
     dur.checked_mul(mul).unwrap_or(Duration::MAX)
 }
 
-/// Multiplies a `Duration` by an `f64`, saturating on overflow.
-///
-/// Returns `Duration::ZERO` for a zero duration (regardless of multiplier)
-/// and for non-positive or NaN multipliers.
-/// Returns `Duration::MAX` when the result overflows.
-fn saturating_duration_mul_f64(dur: Duration, mul: f64) -> Duration {
+fn duration_from_nanos_saturating(nanos: u128) -> Duration {
     const NANOS_PER_SEC: u128 = 1_000_000_000;
-
-    if dur == Duration::ZERO {
-        return Duration::ZERO;
-    }
-    // NaN and non-positive multipliers need no guard: the `as u128` cast
-    // below saturates NaN and negative products to 0, yielding ZERO. An
-    // infinite multiplier produces an infinite product, caught by the
-    // overflow check.
-    let nanos = dur.as_nanos() as f64 * mul;
-    // `Duration::MAX.as_nanos()` rounds *up* to the next f64, so any `nanos`
-    // below this threshold truncates to at most u64::MAX whole seconds —
-    // `Duration::new` below cannot overflow.
-    if nanos >= Duration::MAX.as_nanos() as f64 {
-        return Duration::MAX;
-    }
-    let total_nanos = nanos as u128;
+    let nanos = nanos.min(Duration::MAX.as_nanos());
     Duration::new(
-        (total_nanos / NANOS_PER_SEC) as u64,
-        (total_nanos % NANOS_PER_SEC) as u32,
+        (nanos / NANOS_PER_SEC) as u64,
+        (nanos % NANOS_PER_SEC) as u32,
     )
 }
 
-/// Raises `base` to an integer `exponent`, returning `f64::INFINITY` on overflow.
-///
-/// Bases below [`MIN_EXPONENTIAL_BASE`] are treated as `1.0`, so the
-/// result is always `>= 1.0` for non-zero exponents.
+/// Exponentiation by squaring for custom bases above one. Overflow produces infinity.
 fn pow_nonnegative_f64(base: f64, exponent: u32) -> f64 {
-    if exponent == 0 {
-        return 1.0;
-    }
-    if base <= MIN_EXPONENTIAL_BASE {
-        return 1.0;
-    }
-
     let mut result = 1.0;
     let mut factor = base;
     let mut remaining = exponent;
@@ -199,17 +179,11 @@ fn pow_nonnegative_f64(base: f64, exponent: u32) -> f64 {
     loop {
         if remaining & 1 == 1 {
             result *= factor;
-            if !result.is_finite() {
-                return f64::INFINITY;
-            }
         }
         remaining >>= 1;
         if remaining == 0 {
             return result;
         }
         factor *= factor;
-        if !factor.is_finite() {
-            factor = f64::INFINITY;
-        }
     }
 }

@@ -16,11 +16,6 @@ use relentless::{RetryState, Wait, wait};
 
 const NANOS_PER_SEC: u32 = 1_000_000_000;
 
-/// Bounds keeping `initial_nanos * 2^(attempt - 1)` under 2^52 — inside
-/// f64's exact-integer range — where the spec formula must hold exactly.
-const EXACT_NANOS_LIMIT: u64 = 1 << 20;
-const EXACT_ATTEMPT_LIMIT: u32 = 33;
-
 fn state(attempt: u32) -> RetryState {
     RetryState::for_attempt(attempt)
 }
@@ -44,16 +39,14 @@ proptest! {
         let _ = strategy.next_wait(&state(attempt));
     }
 
-    /// 3.2.4 — within f64's exact-integer window the result equals the spec
-    /// formula `initial * 2^(attempt - 1)` computed independently in u64.
+    /// 3.2.4 — compare with repeated doubling through and past saturation.
     #[test]
-    fn exponential_matches_integer_reference_in_exact_window(
-        nanos in 0..EXACT_NANOS_LIMIT,
-        attempt in 1..=EXACT_ATTEMPT_LIMIT,
+    fn exponential_matches_saturating_doubling(
+        initial in prop_oneof![arb_duration(), any::<u64>().prop_map(Duration::from_nanos)],
+        doublings in 0..=u128::BITS,
     ) {
-        let strategy = wait::exponential(Duration::from_nanos(nanos));
-        let expected = Duration::from_nanos(nanos << (attempt - 1));
-        prop_assert_eq!(strategy.next_wait(&state(attempt)), expected);
+        let expected = (0..doublings).fold(initial, |d, _| d.saturating_mul(2));
+        prop_assert_eq!(wait::exponential(initial).next_wait(&state(doublings + 1)), expected);
     }
 
     /// 3.2.4 — zero initial stays zero at every attempt and base:

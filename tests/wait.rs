@@ -104,6 +104,19 @@ fn exponential_first_attempt_returns_initial() {
 }
 
 #[test]
+fn exponential_preserves_nanoseconds_beyond_float_precision() {
+    const FIRST_INEXACT: Duration = Duration::from_nanos((1 << f64::MANTISSA_DIGITS) + 1);
+    let strategy = wait::exponential(FIRST_INEXACT);
+    assert_eq!(strategy.next_wait(&make_state(1)), FIRST_INEXACT);
+    assert_eq!(strategy.next_wait(&make_state(2)), FIRST_INEXACT * 2);
+    assert_eq!(
+        strategy.base(1.0).next_wait(&make_state(u32::MAX)),
+        FIRST_INEXACT
+    );
+    assert_eq!(strategy.base(1.5).next_wait(&make_state(1)), FIRST_INEXACT);
+}
+
+#[test]
 fn exponential_doubles_each_attempt() {
     let w = wait::exponential(BASE);
 
@@ -646,9 +659,7 @@ fn boxed_wait_delegates_next_wait() {
 }
 
 /// 3.2.4 — `initial * 2^(attempt - 1)` with saturating arithmetic: a zero
-/// initial delay stays zero at every attempt, including attempts where the
-/// f64 multiplier `2^(attempt - 1)` overflows to infinity. (Regression: the
-/// overflow shortcut returned `Duration::MAX` even for a zero base.)
+/// initial delay stays zero even when the multiplier overflows.
 #[test]
 fn exponential_with_zero_initial_stays_zero_past_multiplier_overflow() {
     const MULTIPLIER_OVERFLOW_ATTEMPT: u32 = 2000;
