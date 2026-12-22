@@ -502,6 +502,42 @@ mod recording {
     }
 
     #[test]
+    fn overlapping_waits_keep_request_order_across_both_modes() {
+        let clock = Recording::new(VirtualClock::new());
+        let first = ARBITRARY_DURATION * 2;
+        let second = ARBITRARY_DURATION;
+        let mut earlier = pin!((&clock).wait_async(first));
+        let mut later = pin!((&clock).wait_async(second));
+        clock.wait(first + second);
+        assert!(poll_once(&mut later).is_ready());
+        assert_eq!(clock.waits(), [second, first + second]);
+        assert!(poll_once(&mut earlier).is_ready());
+        assert_eq!(clock.waits(), [first, second, first + second]);
+    }
+
+    #[cfg(feature = "tokio-clock")]
+    #[tokio::test(start_paused = true)]
+    async fn dropping_a_retry_during_a_pending_wait_leaves_no_record() {
+        use relentless::{clock::TokioClock, retry_async};
+
+        let clock = Recording::new(TokioClock::new());
+        let mut calls = 0;
+        {
+            let mut run = pin!(
+                retry_async(|_| {
+                    calls += 1;
+                    core::future::ready(None::<()>)
+                })
+                .clock(&clock)
+                .call()
+            );
+            assert!(poll_once(&mut run).is_pending());
+        }
+        assert_eq!(calls, 1);
+        assert!(clock.waits().is_empty());
+    }
+
+    #[test]
     fn a_completed_async_wait_is_recorded_once() {
         let clock = Recording::new(VirtualClock::new());
         let mut future = pin!((&clock).wait_async(ARBITRARY_DURATION));

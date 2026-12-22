@@ -2,7 +2,7 @@
 
 use super::{AsyncClock, Clock, SyncClock};
 use alloc::vec::Vec;
-use core::cell::RefCell;
+use core::cell::{Cell, RefCell};
 use core::future::Future;
 use core::pin::Pin;
 use core::task::{Context, Poll};
@@ -29,15 +29,16 @@ use pin_project_lite::pin_project;
 /// ```
 ///
 /// A shared borrow (`&Recording<C>`) is an [`AsyncClock`] whenever `&C` is
-/// one. An async wait is recorded when its future completes, so a wait that
-/// is dropped unpolled is not recorded.
+/// one. Async waits appear only after completion, in the order they were
+/// requested. Dropping a pending wait leaves no entry.
 ///
 /// Only available with the `alloc` feature: the record is a `Vec` that grows
 /// by one entry per wait.
 #[derive(Debug, Default)]
 pub struct Recording<C> {
     inner: C,
-    waits: RefCell<Vec<Duration>>,
+    next_request: Cell<u64>,
+    waits: RefCell<Vec<(u64, Duration)>>,
 }
 
 impl<C> Recording<C> {
@@ -46,6 +47,7 @@ impl<C> Recording<C> {
     pub const fn new(inner: C) -> Self {
         Self {
             inner,
+            next_request: Cell::new(0),
             waits: RefCell::new(Vec::new()),
         }
     }
@@ -57,7 +59,16 @@ impl<C> Recording<C> {
     /// attempts. The returned `Vec` is a snapshot.
     #[must_use]
     pub fn waits(&self) -> Vec<Duration> {
-        self.waits.borrow().clone()
+        let mut waits = self.waits.borrow_mut();
+        waits.sort_unstable_by_key(|&(request, _)| request);
+        waits.iter().map(|&(_, dur)| dur).collect()
+    }
+
+    // Reserve only a number, so cancelled waits never grow the log.
+    fn request_id(&self) -> u64 {
+        let id = self.next_request.get();
+        self.next_request.set(id.wrapping_add(1));
+        id
     }
 
     /// Returns the wrapped clock.
@@ -75,8 +86,9 @@ impl<C: Clock> Clock for Recording<C> {
 
 impl<C: SyncClock> SyncClock for Recording<C> {
     fn wait(&self, dur: Duration) {
+        let request = self.request_id();
         self.inner.wait(dur);
-        self.waits.borrow_mut().push(dur);
+        self.waits.borrow_mut().push((request, dur));
     }
 }
 
@@ -89,10 +101,9 @@ where
 
     fn wait_async(&self, dur: Duration) -> Self::Wait {
         RecordingWait {
+            entry: Some((self.request_id(), dur)),
             inner: (&self.inner).wait_async(dur),
             waits: &self.waits,
-            dur,
-            recorded: false,
         }
     }
 }
@@ -105,9 +116,8 @@ pin_project! {
     pub struct RecordingWait<'clock, W> {
         #[pin]
         inner: W,
-        waits: &'clock RefCell<Vec<Duration>>,
-        dur: Duration,
-        recorded: bool,
+        waits: &'clock RefCell<Vec<(u64, Duration)>>,
+        entry: Option<(u64, Duration)>,
     }
 }
 
@@ -117,9 +127,10 @@ impl<W: Future<Output = ()>> Future for RecordingWait<'_, W> {
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
         let this = self.project();
         let polled = this.inner.poll(cx);
-        if polled.is_ready() && !*this.recorded {
-            *this.recorded = true;
-            this.waits.borrow_mut().push(*this.dur);
+        if polled.is_ready() {
+            if let Some(entry) = this.entry.take() {
+                this.waits.borrow_mut().push(entry);
+            }
         }
         polled
     }
