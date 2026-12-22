@@ -256,9 +256,11 @@ public-api-check:
     {{public_api}} | diff -u public-api.txt - \
         || { echo "public API drifted from public-api.txt — review, then run 'just public-api-bless'"; exit 1; }
 
-# Run doc tests and build the API docs, warnings denied.
+# Check links with optional items absent, then leave the full API docs on disk.
 [group('build')]
 doc:
+    RUSTDOCFLAGS="{{warnings}}" cargo doc --no-default-features --no-deps
+    RUSTDOCFLAGS="{{warnings}}" cargo doc --no-deps
     RUSTDOCFLAGS="{{warnings}}" {{cargo}} test --doc --all-features
     RUSTDOCFLAGS="{{warnings}}" cargo doc --all-features --no-deps
 

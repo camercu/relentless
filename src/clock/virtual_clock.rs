@@ -15,7 +15,7 @@ use core::time::Duration;
 /// implementation bug.
 ///
 /// It is for tests: it runs a retry deterministically, with no real sleeping,
-/// on every target. Wrap it in [`Recording`](super::Recording) (feature
+/// on every target. Wrap it in `Recording` (feature
 /// `alloc`) to assert the backoff schedule.
 ///
 /// An owned `VirtualClock` is a [`SyncClock`]; a shared borrow
