@@ -127,6 +127,11 @@ enum JitterKind {
 /// copy that generates a different jitter sequence, except on the targets
 /// without a nonce counter described below.
 ///
+/// Each draw adds an offset of at most `u64::MAX` nanoseconds (about 585
+/// years) to the range's lower bound. For wider ranges, cap the delay before
+/// adding jitter. Reducing a draw modulo the range can slightly favor smaller
+/// offsets for typical retry delays.
+///
 /// The default PRNG seed is fixed, and each instance mixes in a per-instance
 /// nonce so that instances within a run are decorrelated. What that nonce is
 /// made of — and therefore whether the sequence repeats across process
@@ -348,7 +353,7 @@ fn random_jitter_duration(max_jitter: Duration, rng: &SplitMix64) -> Duration {
     random_duration_in(Duration::ZERO, max_jitter, rng)
 }
 
-/// Returns a uniformly random `Duration` in `[lower, upper]`, or `lower` when
+/// Returns a random `Duration` in `[lower, upper]`, or `lower` when
 /// `upper <= lower`. The nanosecond range is clamped to `u64::MAX`.
 fn random_duration_in(lower: Duration, upper: Duration, rng: &SplitMix64) -> Duration {
     const MAX_RANGE_NANOS: u128 = u64::MAX as u128;

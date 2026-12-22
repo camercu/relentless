@@ -192,8 +192,13 @@ Three jitter strategies are decorator methods on the `Wait` trait that
 transform the inner strategy's output. One is a standalone constructor that
 computes delays independently.
 
-**Additive jitter** (`.jitter(max_jitter)`): adds a uniformly distributed
-duration in `[0, max_jitter]` to the inner strategy's output.
+In these formulas, `random(lower, upper)` samples an inclusive range in
+nanoseconds. The offset from `lower` is capped at `u64::MAX` nanoseconds
+(about 585 years). If `upper <= lower` the result is `lower`. Modulo
+reduction can bias the distribution toward smaller offsets.
+
+**Additive jitter** (`.jitter(max_jitter)`) adds a random duration in
+`[0, max_jitter]` to the inner strategy's output.
 
 ```text
 output = base + random(0, max_jitter)
@@ -1187,7 +1192,7 @@ their own runtime instead.
 
 Decorator methods on `Wait`:
 
-- `.jitter(max_jitter)` — additive uniform jitter
+- `.jitter(max_jitter)` — additive jitter with the sampling limits in §3.3
 - `.full_jitter()` — random in `[0, base]`
 - `.equal_jitter()` — `base/2 + random(0, base/2)`
 

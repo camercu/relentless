@@ -87,7 +87,7 @@ pub trait Wait {
         WaitCombine::new(self, other)
     }
 
-    /// Adds uniformly distributed jitter in `[0, max_jitter]`.
+    /// Adds a random delay in `[0, max_jitter]`. See [`Jittered`] for the range limit.
     #[must_use]
     fn jitter(self, max_jitter: Duration) -> Jittered<Self>
     where
