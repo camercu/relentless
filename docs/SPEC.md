@@ -959,6 +959,10 @@ tokio::select! {
 }
 ```
 
+A zero delay yields to the executor. If an operation and its positive wait
+both complete immediately, one poll can run multiple attempts. Bound these
+loops because a competing timeout cannot cancel a poll in progress.
+
 When the retry future is dropped, nothing further runs: there is no
 completion callback. Callers who need guaranteed cleanup should use `Drop`
 impls on their own types, held by the operation or its caller.
@@ -987,20 +991,16 @@ retry(|_| {
     }
     do_work()
 })
+.when(|error| !matches!(error, MyError::Cancelled))
 .stop(stop::attempts(100))
 .call()?;
 ```
 
-This provides cancellation at attempt boundaries. The cancel error flows
-through the normal classifier: with the default, it is retried like any other
-error, so the flag must remain set. With a selective `.when(|e|
-e.is_transient())`, non-transient cancel errors terminate immediately as
-`RetryError::Aborted`.
-
-> The crate does not interrupt operations or sleeps mid-execution. Sync sleep
-> (`std::thread::sleep`) is inherently uninterruptible. The maximum latency
-> between flag-set and termination is one sleep duration plus one operation
-> execution time. `.timeout()` bounds sleep duration via delay clamping.
+The flag is observed at the next attempt. Excluding `Cancelled` from
+retries makes it terminal (`RetryError::Aborted`). The default classifier
+would retry it until another stop condition fired. A blocking operation
+or sleep already in progress must return before the flag can be checked.
+Use operation-specific timeouts where a blocking call may hang.
 
 ## 10. Thread safety
 
@@ -1126,11 +1126,10 @@ value for that call. It combines two behaviors:
    `.stop()`, or the default. For example,
    `.stop(stop::attempts(5)).timeout(Duration::from_secs(30))` produces an
    effective stop of `stop::attempts(5).or(stop::elapsed(30s))`.
-1. **11.4.2** After computing the wait duration (step 5), clamps the delay to
-   the remaining budget: `delay = min(delay, max(0, timeout - elapsed))`
-   (step 8). The wait itself consumes elapsed budget — the clock that waits is
-   the clock that reports elapsed — so a clamped wait ends at the deadline and
-   the loop performs one final attempt there (11.4.5).
+1. **11.4.2** After computing the proposed wait (step 6), clamp it to the
+   remaining budget (step 7) with `delay = min(delay, timeout - elapsed)`.
+   A completed wait leads to another attempt even if the wait consumed
+   the remaining budget.
 
 **11.4.3** When the clamped delay is zero, sleep is skipped entirely per the zero-duration
 sleep rule defined in the Wait section.
@@ -1143,10 +1142,10 @@ Timeout reads elapsed time from the mandatory clock, so it always has a time
 source; the only way it can silently misbehave is a non-advancing clock
 (see 11.2).
 
-**11.4.5** Timeout does not interrupt a running operation. The total wall-clock time may
-exceed the deadline by the execution time of the final attempt. This is
-consistent with the crate's guarantee that it never interrupts a user operation
-that is already running.
+**11.4.5** The timeout cannot interrupt a running attempt or wait. The
+engine samples elapsed time immediately after the operation, before
+classification. Classifier and strategy costs, scheduling delays, oversleep
+and the final attempt can all extend wall time past the budget.
 
 **11.4.6** (retired — the debug assertion for a timeout without a clock was
 deleted along with the state it guarded; a clockless timeout is no longer
@@ -1154,7 +1153,7 @@ representable. Number retained as a tombstone so later numbering is stable.)
 
 **11.4.7** `Duration::ZERO` is a valid budget, not a "disabled" sentinel.
 Because the boundary is `>=` and elapsed is measured from the first attempt, a
-zero deadline permits exactly one attempt and then terminates `Exhausted`.
+zero deadline permits exactly one attempt. A `Retry` verdict then exhausts.
 There is no infinite/disabled value — omit `.timeout` for an unbounded
 deadline.
 

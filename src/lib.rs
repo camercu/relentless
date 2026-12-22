@@ -67,7 +67,7 @@
 //! assert!(result.is_err());
 //! ```
 //!
-//! To bound the **total** wall-clock time across all attempts and sleeps, add
+//! To set a shared time budget across attempts and sleeps, add
 //! [`.timeout(dur)`](Retry::timeout). It works alongside the stop strategy,
 //! not through it, and is checked between attempts, never during one. See
 //! [Cancellation] for the runtime-agnostic deadline pattern.
@@ -282,20 +282,15 @@
 //!
 //! # Cancellation
 //!
-//! By design, the retry engine has no built-in cancellation primitive — it
-//! composes with the cancellation your environment already provides, observed at
-//! attempt boundaries (a running operation or sleep is never interrupted
-//! mid-flight).
-//!
-//! - **Async:** the future returned by an async `.call()` is
-//!   cancel-safe — drop it (e.g. via `tokio::time::timeout` or `select!`) to
-//!   stop at the next `.await`. Use `Drop` on your own types for guaranteed
-//!   cleanup. See the `async-cancel` example.
-//! - **Sync:** bound the wall-clock with [`.timeout()`](Retry::timeout),
-//!   or check a flag inside the operation and return a sentinel error. The
-//!   default classifier *retries* every `Err`, so make the sentinel terminal
-//!   via [`.when()`](Retry::when) (it then terminates as
-//!   [`RetryError::Aborted`]). See the `sync-cancel` example.
+//! - **Async:** dropping a retry future drops its pending operation or sleep.
+//!   Use `Drop` for cleanup. Cancellation needs a chance to run. Zero delays
+//!   yield, but an immediately ready operation and positive wait can repeat
+//!   in a single poll. See the `async-cancel` example.
+//! - **Sync:** check a flag in the operation and use [`.when()`](Retry::when)
+//!   to exclude the cancellation error from retries. The default classifier
+//!   retries every `Err`. See the `sync-cancel` example.
+//! - **Both:** [`.timeout()`](Retry::timeout) checks the budget after each
+//!   attempt. It cannot interrupt a running operation or sleep.
 //!
 //! # Custom wait strategies
 //!

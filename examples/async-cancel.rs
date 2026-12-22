@@ -1,26 +1,16 @@
 //! Demonstrates cancellation of an async retry loop.
 //!
-//! Because `.call()` returns a plain `Future`, it is cancel-safe:
-//! dropping the future at any `.await` point stops the loop immediately,
-//! even mid-sleep or mid-operation. No in-flight state is left dangling.
-//! Nothing further runs once the future is dropped. Use `Drop` impls on your
-//! own types for guaranteed cleanup.
+//! Dropping the retry future stops the loop, including a pending operation
+//! or sleep. The operation owns cleanup of any external effects.
 //!
-//! ## Why `tokio::time::timeout` instead of the crate's `.timeout()` method?
-//!
-//! The crate's built-in `.timeout(dur)` is a **boundary-check**: it fires
-//! only after each completed attempt and clamps the next inter-attempt sleep.
-//! It cannot interrupt an operation or sleep already in progress.
-//!
-//! `tokio::time::timeout` wraps the entire retry future and races it against
-//! a timer on every poll. It can preempt the loop **mid-sleep or
-//! mid-operation**, giving a true wall-clock deadline. Use it when you need
-//! hard cancellation; use `.timeout()` when you want runtime-agnostic
-//! deadline bounding that works in sync contexts too.
+//! The retry builder's `.timeout(dur)` checks the budget after each attempt
+//! and clamps the next delay. A Tokio timeout can also cancel a pending
+//! attempt or wait. Both depend on the operation returning control to the
+//! executor. Neither can preempt a blocking call inside a poll.
 //!
 //! Three cancellation patterns are shown:
 //!
-//! 1. `tokio::time::timeout` — simplest hard deadline.
+//! 1. `tokio::time::timeout` — cancel a pending future on timeout.
 //! 2. `tokio::select!` with a `CancellationToken` — idiomatic structured
 //!    shutdown for services; a single token can be shared across many tasks.
 //! 3. `tokio::select!` with a oneshot channel — ad-hoc signal from a
@@ -37,10 +27,6 @@ use relentless::{RetryError, retry_async, stop, wait};
 use tokio_util::sync::CancellationToken;
 
 /// Simulates a flaky network call: takes 40 ms per attempt and never succeeds.
-///
-/// The artificial delay makes mid-sleep cancellation visible: with a 120 ms
-/// deadline and 50 ms inter-attempt waits, the loop is guaranteed to be
-/// sleeping when the deadline fires rather than spinning through instant errors.
 async fn flaky_network_call(attempt: u32) -> Result<String, String> {
     tokio::time::sleep(Duration::from_millis(40)).await; // simulate I/O latency
     Err(format!("attempt {attempt}: connection refused"))
@@ -50,10 +36,8 @@ async fn flaky_network_call(attempt: u32) -> Result<String, String> {
 async fn main() {
     // ── Pattern 1: tokio::time::timeout ────────────────────────────────────
     //
-    // Wraps the retry future with a hard wall-clock deadline. The future is
-    // dropped — mid-sleep if necessary — the instant the timer fires.
-    // Total budget: 120 ms. Each attempt takes ~40 ms + 50 ms sleep = ~90 ms,
-    // so the deadline fires during the sleep after the first attempt.
+    // At 40 ms per attempt with a 50 ms pause, the 120 ms timer usually
+    // expires during the second attempt. Scheduling can shift that point.
 
     let result = tokio::time::timeout(
         Duration::from_millis(120),
@@ -71,7 +55,7 @@ async fn main() {
             println!("pattern 1 — retries exhausted, last: {last:?}");
         }
         Ok(Err(e)) => println!("pattern 1 — rejected: {e:?}"),
-        Err(_elapsed) => println!("pattern 1 — deadline exceeded (cancelled mid-sleep)"),
+        Err(_elapsed) => println!("pattern 1 — deadline exceeded"),
     }
 
     // ── Pattern 2: CancellationToken ───────────────────────────────────────
@@ -113,7 +97,7 @@ async fn main() {
         // token.cancelled() resolves once token.cancel() is called on any clone.
         // The retry future is dropped here; nothing further runs.
         () = token.cancelled() => {
-            println!("pattern 2 — cancellation token fired (cancelled mid-sleep)");
+            println!("pattern 2 — cancellation token fired");
         }
     }
 
@@ -150,7 +134,7 @@ async fn main() {
         }
         _ = shutdown_rx => {
             // The retry future is dropped here; nothing further runs.
-            println!("pattern 3 — shutdown signal received (cancelled mid-sleep)");
+            println!("pattern 3 — shutdown signal received");
         }
     }
 }

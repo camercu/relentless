@@ -36,9 +36,8 @@ fn main() {
     // This is the right pattern for sync contexts where you cannot race
     // futures. It requires no extra threads or signals.
     //
-    // Total budget: 250 ms. Each attempt takes ~0 ms (instant error) +
-    // 100 ms sleep = ~100 ms per cycle, so the deadline fires at the
-    // attempt boundary after the third attempt, with the final sleep clamped.
+    // With instant attempts and exact sleeps, the pauses are 100, 100
+    // and 50 ms. The fourth attempt runs at the 250 ms deadline.
 
     let result = retry(|_| -> Result<&str, &str> { Err("service unavailable") })
         .stop(stop::attempts(100))
@@ -99,7 +98,7 @@ fn main() {
     .stop(stop::attempts(100))
     .wait(wait::fixed(Duration::ZERO)) // no sleep so the example runs instantly
     // ↓ Only retry transient errors; treat Cancelled as terminal.
-    //   Without this, the cancel error would be retried indefinitely.
+    //   Without this, the cancel error would be retried up to the attempt limit.
     .when(|e: &ServiceError| matches!(e, ServiceError::Transient(_)))
     .call();
 

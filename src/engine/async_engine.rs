@@ -4,7 +4,7 @@
 //! runs the same decision core as the blocking loop. The operation returns a
 //! future (`FnMut(RetryState) -> Fut`, `Fut: Future<Output = O>`).
 //!
-//! [`AsyncRun`] owns the same transition order as the sync `run` loop; the
+//! [`AsyncRun`] owns the same transition order as the blocking driver; the
 //! phases exist only because an async attempt or sleep can span multiple polls.
 
 use super::builder::Retry;
@@ -51,8 +51,10 @@ where
 {
     /// Drives the async retry loop to completion.
     ///
-    /// The returned future is cancel-safe: dropping it stops the loop at the
-    /// next `.await`.
+    /// Dropping the future also drops any pending operation or wait. A zero
+    /// delay yields to the executor. If both the operation and a positive
+    /// wait are immediately ready, several attempts can run in one poll.
+    /// Bound such loops so other tasks can make progress.
     ///
     /// # Panics
     ///
@@ -81,7 +83,7 @@ where
     }
 
     /// Drives the async retry loop, yielding both the result and the
-    /// [`RetryStats`].
+    /// [`RetryStats`]. Cancellation and yielding work as in [`call`](Self::call).
     ///
     /// # Panics
     ///
