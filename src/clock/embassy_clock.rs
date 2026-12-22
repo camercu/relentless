@@ -5,9 +5,9 @@ use core::time::Duration;
 
 /// An [`AsyncClock`] backed by [`embassy_time`]'s tick clock and timer.
 ///
-/// `now()` reads [`embassy_time::Instant`] and `wait_async` is
-/// [`embassy_time::Timer::after`], both driven by the linked embassy time
-/// driver. This crate selects no driver: the application links one, as
+/// Both [`embassy_time::Instant`] and [`embassy_time::Timer`] use the linked
+/// time driver. Deadlines saturate at the last representable tick.
+/// This crate selects no driver: the application links one, as
 /// embassy requires (on a host, enable `embassy-time`'s `std` feature).
 #[derive(Debug, Clone, Copy)]
 pub struct EmbassyClock {
@@ -40,7 +40,8 @@ impl AsyncClock for EmbassyClock {
     type Wait = embassy_time::Timer;
 
     fn wait_async(&self, dur: Duration) -> Self::Wait {
-        embassy_time::Timer::after(to_embassy_duration(dur))
+        let deadline = embassy_time::Instant::now().saturating_add(to_embassy_duration(dur));
+        embassy_time::Timer::at(deadline)
     }
 }
 

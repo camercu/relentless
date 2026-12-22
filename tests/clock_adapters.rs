@@ -109,15 +109,29 @@ mod futures_timer_clock {
 
 #[cfg(feature = "embassy-clock")]
 mod embassy_clock {
+    use core::task::{Context, Waker};
+    use core::time::Duration;
     use relentless::clock::{AsyncClock, EmbassyClock};
 
-    /// Type-level check only: constructing an `EmbassyClock` (and driving its
-    /// timer) needs a linked embassy time driver, which host tests do not
-    /// have. The capability gate is what matters here.
+    // A nonzero origin makes adding the largest relative delay overflow.
+    struct OneTick;
+    embassy_time_driver::time_driver_impl!(static DRIVER: OneTick = OneTick);
+
+    impl embassy_time_driver::Driver for OneTick {
+        fn now(&self) -> u64 {
+            1
+        }
+
+        fn schedule_wake(&self, at: u64, _: &Waker) {
+            assert_eq!(at, u64::MAX);
+        }
+    }
+
     #[test]
-    fn implements_async_clock() {
-        fn requires_async_clock<C: AsyncClock>() {}
-        requires_async_clock::<EmbassyClock>();
+    fn saturated_delay_schedules_the_last_representable_tick() {
+        let mut wait = core::pin::pin!(EmbassyClock::new().wait_async(Duration::MAX));
+        let mut cx = Context::from_waker(Waker::noop());
+        assert!(wait.as_mut().poll(&mut cx).is_pending());
     }
 }
 

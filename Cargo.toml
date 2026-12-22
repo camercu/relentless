@@ -64,6 +64,7 @@ tokio = { version = "1", default-features = false, features = [
 embassy-time = { version = "0.5", default-features = false, optional = true }
 futures-timer = { version = "3.0.4", optional = true }
 [dev-dependencies]
+embassy-time-driver = "0.2"
 proptest = "1"
 reqwest = { version = "0.13", features = ["blocking"] }
 stats_alloc = "0.1"

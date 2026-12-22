@@ -1128,6 +1128,7 @@ name = "relentless"
 version = "0.20.0"
 dependencies = [
  "embassy-time",
+ "embassy-time-driver",
  "futures-timer",
  "gloo-timers",
  "pin-project-lite",
