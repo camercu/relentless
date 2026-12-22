@@ -73,7 +73,9 @@ The engine's one big idea: every completed outcome is sorted into a **verdict** 
 
 - `.when(|e| …)` — retry an `Err` while the closure says it is worth retrying;
   any other `Err` aborts, and an `Ok` returns. The classic "retry these errors"
-  knob.
+  knob. On failure, `last_error()` borrows the error and `into_last_error()`
+  returns `Some(E)` because every `Ok` returns immediately. Polling with
+  `.until` can exhaust on an `Ok` and return `None` from those helpers.
 - `.until(|v| …)` — retry until an `Ok` value satisfies the closure; every other
   outcome, `Err` included, retries. The polling knob.
 - On `retry(op)` and `retry_async(op)`, both closures take their parameter
@@ -145,7 +147,8 @@ tested example, with runnable programs in [`examples/`](./examples):
 
 - **[Customizing retry behavior](https://docs.rs/relentless/latest/relentless/#customizing-retry-behavior)** — choose
   which errors to retry with `.when`, back off with jitter and a cap, stop
-  after N attempts, and bound the whole run with `.timeout`.
+  after N attempts, and limit waits with `.timeout`. Import `relentless::Wait`
+  for `.cap()` or `relentless::prelude::*` for the strategy traits.
 - **[Polling for a condition](https://docs.rs/relentless/latest/relentless/#polling-for-a-condition)** — `.until` retries
   until an `Ok` value is ready; an `Option` or `ControlFlow` probe classifies
   itself with no `.until` at all; a `Result<Option<T>, E>` probe passes
@@ -160,10 +163,9 @@ tested example, with runnable programs in [`examples/`](./examples):
   sites, with strategies composed by `+`, `|` and `&`.
 - **[Error handling](https://docs.rs/relentless/latest/relentless/#error-handling)** — what `RetryError::Exhausted` and
   `Aborted` carry, and how to match them.
-- **[Observing retries](https://docs.rs/relentless/latest/relentless/#observing-retries)** — there are no hook
-  callbacks. Log each attempt inside the operation, log each chosen delay by
-  wrapping the wait strategy, and read a `RetryStats` summary via
-  `.call_with_stats()`.
+- **[Observing retries](https://docs.rs/relentless/latest/relentless/#observing-retries)** — log the previous error
+  with `state.previous_delay` when a retry starts. This includes timeout
+  clamping and leaves the final error for the caller to report once.
   ([`observing-retries.rs`](./examples/observing-retries.rs))
 - **Self-classifying outcomes** — implement `Outcome` for a domain type so it
   sorts itself into return / retry / abort with no `.decide` at the call site.
@@ -171,9 +173,9 @@ tested example, with runnable programs in [`examples/`](./examples):
 - **Deterministic testing** — `clock::VirtualClock`, wrapped in
   `clock::Recording`, asserts the exact backoff schedule with zero wall-clock
   time spent. ([`testing-with-virtual-clock.rs`](./examples/testing-with-virtual-clock.rs))
-- **[Cancellation](https://docs.rs/relentless/latest/relentless/#cancellation)** — the loop observes the cancellation
-  your environment already provides (a dropped future, an `AtomicBool`,
-  `.timeout(...)`) at attempt boundaries.
+- **[Cancellation](https://docs.rs/relentless/latest/relentless/#cancellation)** — drop an async future,
+  exclude a blocking cancellation error with `.when`, or set a time budget
+  with `.timeout(...)`.
   ([`sync-cancel.rs`](./examples/sync-cancel.rs),
   [`async-cancel.rs`](./examples/async-cancel.rs))
 

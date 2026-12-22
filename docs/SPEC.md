@@ -917,16 +917,17 @@ Retry termination is defined by the classifier's verdict and the stop strategy.
 
 ## 8. Observing retries
 
-**8.1** The crate has no hook callbacks. Every observation a hook would make is
-available without one:
+**8.1** The crate has no hook callbacks.
 
-- before an attempt: the operation receives its `RetryState` (§3.6)
-- after an attempt: the operation holds the outcome before returning it
-- on exit: `.call()` returns the result, and `.call_with_stats()` adds `RetryStats`
-  (§6.6)
-- before a sleep: a user `Wait` wrapper sees each delay, because the engine
-  consults the wait strategy only once a retry is certain (7.2.4); the delay
-  it logs precedes the timeout clamp (11.4)
+- At the start of each attempt the operation receives `RetryState` (§3.6).
+  To log only retries that start, save the preceding error message in the
+  operation closure and pair it with `previous_delay` at the next attempt.
+  That delay includes timeout clamping.
+- To observe every outcome, inspect it before returning from the operation.
+- On exit the caller receives the result and can request statistics (§6.6).
+- Before a wait a `Wait` wrapper sees the proposed delay before timeout
+  clamping (§11.4). A retry may be scheduled without another attempt
+  starting, for example if the caller drops the async future.
 
 **8.2**–**8.8** (retired with the hooks; numbers retained as tombstones so
 later numbering is stable)

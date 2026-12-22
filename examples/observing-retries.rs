@@ -1,51 +1,33 @@
-//! Observing a retry without hooks: log inside the operation, log each delay
-//! by wrapping the wait strategy, and read `.call_with_stats()` after the loop ends.
+//! Log each retry as it starts and the terminal failure once on exit.
 //!
-//! Run: `cargo run --example observing-retries`
+//! Run with `cargo run --example observing-retries`.
 use core::time::Duration;
-use relentless::clock::VirtualClock;
-use relentless::{RetryError, RetryState, Wait, retry, stop, wait};
+use relentless::{clock::VirtualClock, retry, wait};
+use std::io;
 
-/// Logs the delay the strategy picks for each retry. The crate docs, under
-/// "Observing retries", say when the engine consults it and when it sleeps
-/// less than this.
-struct Logged<W>(W);
-
-impl<W: Wait> Wait for Logged<W> {
-    fn next_wait(&self, state: &RetryState) -> Duration {
-        let delay = self.0.next_wait(state);
-        eprintln!("attempt {} failed; retrying in {delay:?}", state.attempt);
-        delay
-    }
-}
+const FIRST_WAIT: Duration = Duration::from_secs(1);
+const BUDGET: Duration = Duration::from_millis(1_500);
 
 fn main() {
-    // Represents a remote health check that is permanently unavailable.
-    let ping_service = || -> Result<(), &str> { Err("control plane unavailable") };
-
-    // Per-attempt logging belongs in the operation: it sees each outcome
-    // before the engine does.
-    let observed_ping = || {
-        let outcome = ping_service();
-        if let Err(error) = &outcome {
-            eprintln!("health check failed: {error}");
+    let ping = || Err::<(), _>(io::Error::other("control plane unavailable"));
+    let mut previous = None;
+    let (result, stats) = retry(|state| {
+        if let (Some((attempt, message)), Some(delay)) = (previous.take(), state.previous_delay) {
+            eprintln!(
+                "attempt {attempt} failed ({message}), retrying now after a scheduled {delay:?}"
+            );
         }
-        outcome
-    };
+        // Save the message so the original error can move into the classifier.
+        ping().inspect_err(|error| previous = Some((state.attempt, error.to_string())))
+    })
+    .wait(wait::exponential(FIRST_WAIT))
+    .timeout(BUDGET)
+    .clock(VirtualClock::new())
+    .call_with_stats();
 
-    // `.call_with_stats()` returns (result, RetryStats):
-    // attempt count, total wait and stop reason, without a counter threaded
-    // through the closure.
-    let (result, stats) = retry(|_| observed_ping())
-        .stop(stop::attempts(3))
-        .wait(Logged(wait::fixed(Duration::from_millis(5))))
-        .clock(VirtualClock::new())
-        .call_with_stats();
-
-    assert!(matches!(result, Err(RetryError::Exhausted { .. })));
-    assert_eq!(stats.attempts, 3);
-    eprintln!(
-        "gave up after {} attempts: {}",
-        stats.attempts, stats.stop_reason
-    );
+    // The second delay is clamped to the remaining 500 ms.
+    assert_eq!(stats.total_wait, BUDGET);
+    if let Err(error) = result {
+        eprintln!("gave up after {} attempts: {error}", stats.attempts);
+    }
 }

@@ -46,7 +46,8 @@
 //! # Customizing retry behavior
 //!
 //! Builder methods control **when** to retry, **how long** to wait, and **when**
-//! to stop:
+//! to stop. Import [`Wait`] for methods like `.cap()` and `.full_jitter()`,
+//! or use `relentless::prelude::*` for all the strategy traits.
 //!
 //! ```
 //! use core::time::Duration;
@@ -140,54 +141,41 @@
 //!
 //! # Observing retries
 //!
-//! There are no hook callbacks: the operation and the result already carry
-//! everything a hook would see.
-//!
-//! - **Before each attempt**, run code at the top of the operation. It receives
-//!   the same [`RetryState`] (attempt number, elapsed time, previous delay).
-//! - **After each attempt**, inspect the outcome in the operation before
-//!   returning it.
-//! - **On exit**, match on what `.call()` returns.
-//!   [`.call_with_stats()`](Retry::call_with_stats) adds the attempt count, total wait and [`StopReason`].
-//! - **Before each sleep**, wrap the wait strategy. The engine consults it only
-//!   once a retry is certain, so it sees exactly the retries. It sees the
-//!   strategy's delay: with [`.timeout()`](Retry::timeout) set, the engine may
-//!   sleep less, clamped to the remaining budget.
+//! To log a failed attempt **only when another attempt starts**, keep the
+//! error in the operation closure. The next [`RetryState`] supplies the
+//! previous delay after timeout clamping. This is the scheduled duration,
+//! which can differ from the time actually spent waiting.
 //!
 //! ```
 //! use core::time::Duration;
-//! use relentless::clock::VirtualClock;
-//! use relentless::{RetryState, Wait, retry, wait};
+//! use relentless::{clock::VirtualClock, retry, wait};
 //!
-//! /// Logs the delay the strategy picks for each retry.
-//! struct Logged<W>(W);
-//!
-//! impl<W: Wait> Wait for Logged<W> {
-//!     fn next_wait(&self, state: &RetryState) -> Duration {
-//!         let delay = self.0.next_wait(state);
-//!         println!("attempt {} failed; retrying in {delay:?}", state.attempt);
-//!         delay
+//! let mut previous = None;
+//! let mut retries = Vec::new();
+//! let result = retry(|state| {
+//!     if let (Some(error), Some(delay)) = (previous.take(), state.previous_delay) {
+//!         retries.push((error, delay));
 //!     }
-//! }
-//!
-//! let (result, stats) = retry(|state| {
-//!     if state.attempt > 1 {
-//!         println!("attempt {}", state.attempt); // before the attempt
-//!     }
-//!     let outcome = if state.attempt < 3 { Err("busy") } else { Ok("done") };
-//!     if let Err(e) = &outcome {
-//!         eprintln!("attempt {} failed: {e}", state.attempt); // after it
-//!     }
+//!     let outcome = Err::<(), _>("busy");
+//!     previous = outcome.as_ref().err().copied();
 //!     outcome
 //! })
-//! .wait(Logged(wait::fixed(Duration::from_millis(10))))
+//! .wait(wait::fixed(Duration::from_secs(2)))
+//! .timeout(Duration::from_secs(1))
 //! .clock(VirtualClock::new())
-//! .call_with_stats();
+//! .call();
 //!
-//! // On exit: the result and stats say how the run ended.
-//! assert_eq!(result, Ok("done"));
-//! assert_eq!(stats.attempts, 3);
+//! assert_eq!(retries, [("busy", Duration::from_secs(1))]);
+//! assert_eq!(result.unwrap_err().into_last_error(), Some("busy"));
 //! ```
+//!
+//! For an owned error, save its formatted message instead. Handle the final
+//! result once after the loop. `.call_with_stats()` adds the attempt count,
+//! total wait and [`StopReason`].
+//!
+//! For a message **before** waiting, wrap [`Wait`]. Its [`Wait::next_wait`]
+//! sees the proposed delay before timeout clamping. A scheduled retry may
+//! never start, for example if the caller drops an async run.
 //!
 //! # Error handling
 //!
@@ -200,7 +188,26 @@
 //!   [`.until()`](Retry::until) can exhaust while the last outcome was an
 //!   unaccepted `Ok`, e.g. a job stuck at `Pending`).
 //! - `Aborted { last }` — the classifier rejected the outcome as fatal. On the
-//!   `.when`/`.until` path `last` is the bare error `E`.
+//!   `.when` path `last` is the bare error `E`. `.until` never aborts.
+//!
+//! For a `Result<T, E>` operation, [`RetryError::last_error`] borrows the
+//! error and [`RetryError::into_last_error`] takes ownership. With the default
+//! classifier or `.when`, every `Ok` returns immediately, so a failed run
+//! always has an `E`. Polling with `.until` or using a custom classifier can
+//! exhaust on `Ok` instead, in which case these helpers return `None`.
+//!
+//! ```
+//! use relentless::{clock::VirtualClock, retry};
+//!
+//! let result: Result<(), &str> = retry(|_| Err::<(), _>("denied"))
+//!     .when(|e| *e == "busy")
+//!     .clock(VirtualClock::new())
+//!     .call()
+//!     .map_err(|e| e.into_last_error().expect("when returns every Ok"));
+//! assert_eq!(result, Err("denied"));
+//! ```
+//!
+//! To distinguish an abort from exhaustion, match the retry error directly.
 //!
 //! ```
 //! use relentless::clock::VirtualClock;
