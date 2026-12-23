@@ -212,11 +212,11 @@ jobs:
       # input is free text.
       TAG: ${{ inputs.tag || needs.bump.outputs.tag }}
     steps:
-      # The scripts and tools come from main, the tag's files from a
-      # worktree. A retry after a fix to a publish script on main then
-      # runs the fixed script, not the tag's copy.
+      # The event SHA predates the bump. Both publish jobs need current main
+      # for the scripts and the ancestry check, and the tag for release files.
       - uses: actions/checkout@v7
         with:
+          ref: refs/heads/main
           fetch-depth: 0
           persist-credentials: false
 
@@ -251,6 +251,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          ref: refs/heads/main
           fetch-depth: 0
           persist-credentials: false
 

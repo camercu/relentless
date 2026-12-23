@@ -72,6 +72,22 @@ fail() {
     failures=$((failures + 1))
 }
 
+# The event SHA predates the release commit. Pinning the publishing jobs to
+# the event would rewind origin/main and reject the tag we just pushed.
+for job in crates-io github-release; do
+    if awk -v job="$job:" '
+        /^  [a-zA-Z0-9_-]+:/ { active = ($1 == job); checkout = 0 }
+        /^      - / { checkout = active && $2 == "uses:" && $3 ~ /^actions\/checkout@/ }
+        checkout && $1 == "ref:" && $2 == "refs/heads/main" { main = 1 }
+        checkout && $1 == "fetch-depth:" && $2 == "0" { full = 1 }
+        END { exit !(main && full) }
+    ' "$repo/.github/workflows/release.yml"; then
+        pass "$job checks out current main with tags"
+    else
+        fail "$job checkout" "expected refs/heads/main with full history"
+    fi
+done
+
 reset() {
     git reset -q --hard "$base"
     git tag -l | xargs -r git tag -d >/dev/null
