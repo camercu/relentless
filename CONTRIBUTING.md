@@ -137,9 +137,6 @@ The hooks currently do this:
 - `pre-push`: `just pre-push`, which starts with `just check-commits`
 - `commit-msg`: `cog verify`
 
-jj fires no Git hooks, so jj users run `just pre-commit` and `just pre-push`
-themselves before pushing.
-
 If you need to reinstall the hooks, run:
 
 ```bash
@@ -164,8 +161,8 @@ from the Conventional Commits since the last tag:
   nothing, whatever its commit types. Once a packaged file changed, every
   commit type counts toward the bump, so keep `fix` and `feat` for the
   crate and use `ci:` and `build:` for the rest.
-- `git revert` and `jj backout` write `Revert "…"` and `Back out "…"`
-  subjects, which fail the commit check. Reword them as `revert: …`.
+- `git revert` writes `Revert "…"` subjects, which fail the commit check.
+  Reword them as `revert: …`.
 
 `just release` writes the new version into `Cargo.toml` and `Cargo.lock`,
 prepends the entry to `CHANGELOG.md`, commits, and tags. The workflow runs
@@ -195,8 +192,7 @@ retry.
 The workflow never reaches 1.0, because a breaking change before 1.0.0 bumps
 the minor version. Cut 1.0 by hand:
 
-1. With `main` checked out (under jj, `jj new main`, then
-   `git checkout -B main`, since cocogitto bumps only on a branch named
+1. With `main` checked out (cocogitto bumps only on a branch named
    `main`), run `cog bump --version 1.0.0`, then `just semver-check` and
    `cargo publish --dry-run --locked`. The workflow uploads without
    building, so this is the build check for 1.0.0.

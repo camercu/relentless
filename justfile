@@ -336,7 +336,7 @@ pre-push: check-commits
     RUSTFLAGS="{{warnings}}" RUSTDOCFLAGS="{{warnings}}" just lint-clippy test test-no-default doc test-doc-no-default
 
 # The commit-msg hook misses some: `git revert` and `git cherry-pick`
-# skip it, and jj fires no git hooks at all.
+# skip it.
 #
 # Check unpushed commits against Conventional Commits.
 [group('hooks')]

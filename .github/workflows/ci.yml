@@ -86,9 +86,9 @@ jobs:
   # changed code arrives with tests that kill its mutants.
   commits:
     # Enforce Conventional Commits in CI, not only via the local commit-msg
-    # hook (which a --no-verify bypass, a jj user, or a non-nix contributor
-    # can skip). Runs on push too, so direct-to-main commits are checked
-    # regardless of merge path.
+    # hook (which a --no-verify bypass or a non-nix contributor can skip).
+    # Runs on push too, so direct-to-main commits are checked regardless of
+    # merge path.
     name: Conventional commits
     runs-on: ubuntu-latest
     steps:
