@@ -1,12 +1,13 @@
 //! The Embassy-backed async clock.
 
-use super::{AsyncClock, Clock};
+use super::{AsyncClock, Clock, ticks};
 use core::time::Duration;
 
 /// An [`AsyncClock`] backed by [`embassy_time`]'s tick clock and timer.
 ///
 /// Both [`embassy_time::Instant`] and [`embassy_time::Timer`] use the linked
-/// time driver. Deadlines saturate at the last representable tick.
+/// time driver. Waits round up to whole ticks and deadlines saturate at
+/// the last representable tick.
 /// This crate selects no driver: the application links one, as
 /// embassy requires (on a host, enable `embassy-time`'s `std` feature).
 #[derive(Debug, Clone, Copy)]
@@ -32,7 +33,7 @@ impl Default for EmbassyClock {
 
 impl Clock for EmbassyClock {
     fn now(&self) -> Duration {
-        Duration::from_micros(self.origin.elapsed().as_micros())
+        ticks::elapsed(self.origin.elapsed().as_ticks(), embassy_time::TICK_HZ)
     }
 }
 
@@ -45,20 +46,8 @@ impl AsyncClock for EmbassyClock {
     }
 }
 
-/// Embassy counts ticks in a `u64`; saturate rather than panic on very large
-/// durations.
-///
-/// Computes ticks in `u128` (mirroring `embassy_time::Duration::from_micros`,
-/// including its round-up-to-a-tick behavior) because Embassy's own `u64`
-/// conversion arithmetic overflows near `u64::MAX` microseconds.
 fn to_embassy_duration(dur: Duration) -> embassy_time::Duration {
-    const MICROS_PER_SEC: u128 = 1_000_000;
-    let ticks_ceil = dur
-        .as_micros()
-        .saturating_mul(u128::from(embassy_time::TICK_HZ))
-        .div_ceil(MICROS_PER_SEC);
-    let ticks = u64::try_from(ticks_ceil).unwrap_or(u64::MAX);
-    embassy_time::Duration::from_ticks(ticks)
+    embassy_time::Duration::from_ticks(ticks::for_wait(dur, embassy_time::TICK_HZ))
 }
 
 #[cfg(test)]
@@ -67,6 +56,12 @@ mod tests {
     use core::time::Duration;
 
     const ARBITRARY_MICROS: u64 = 1_500;
+
+    #[test]
+    fn positive_fraction_after_a_whole_second_needs_another_tick() {
+        let requested = Duration::new(1, 1);
+        assert!(to_embassy_duration(requested).as_ticks() > embassy_time::TICK_HZ);
+    }
 
     #[test]
     fn to_embassy_duration_preserves_micros() {

@@ -1,6 +1,6 @@
 //! The `gloo-timers`-backed async clock (wasm32 only).
 
-use super::{AsyncClock, Clock};
+use super::{AsyncClock, Clock, ticks};
 use core::time::Duration;
 
 /// An [`AsyncClock`] pairing `gloo-timers` waits with a caller-supplied `now`
@@ -11,7 +11,7 @@ use core::time::Duration;
 /// `performance.now()` reading is converted to a [`Duration`]. The supplied
 /// function must be monotonically non-decreasing and must observe real time
 /// passing during the `gloo` waits, or `timeout`/`stop::elapsed` will
-/// misbehave.
+/// misbehave. Waits round up to whole milliseconds, capped at `i32::MAX` ms.
 #[derive(Debug, Clone, Copy)]
 pub struct GlooClock<F = fn() -> Duration> {
     now: F,
@@ -42,8 +42,9 @@ impl<F: Fn() -> Duration> AsyncClock for GlooClock<F> {
         // *immediate* fire. Saturate to the largest wait the platform can
         // actually perform. A wait must never panic, and an immediately
         // completing "wait" would violate the Clock contract.
-        const MAX_TIMEOUT_MILLIS: u128 = i32::MAX as u128;
-        let millis = u32::try_from(dur.as_millis().min(MAX_TIMEOUT_MILLIS))
+        const MILLIS_PER_SECOND: u64 = 1_000;
+        const MAX_TIMEOUT_MILLIS: u64 = i32::MAX as u64;
+        let millis = u32::try_from(ticks::for_wait(dur, MILLIS_PER_SECOND).min(MAX_TIMEOUT_MILLIS))
             .expect("value clamped to i32::MAX fits in u32");
         gloo_timers::future::TimeoutFuture::new(millis)
     }

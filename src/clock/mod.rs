@@ -67,6 +67,12 @@ macro_rules! assert_no_clock_without_os_clock {
 #[cfg(feature = "alloc")]
 mod recording;
 mod system_clock;
+#[cfg(any(
+    test,
+    feature = "embassy-clock",
+    all(feature = "gloo-timers-clock", target_arch = "wasm32")
+))]
+mod ticks;
 mod virtual_clock;
 
 #[cfg(feature = "embassy-clock")]
