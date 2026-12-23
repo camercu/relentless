@@ -5,7 +5,7 @@
 
 use super::builder::Retry;
 use super::elapsed::Elapsed;
-use super::op::{Blocking, Operation, ready_outcome};
+use super::op::{Blocking, Operation, RetryScheduled, ready_outcome};
 use super::step::{Progress, Step, step};
 use super::{FallibleRetryError, RetryError, RetryStats, StopReason};
 use crate::clock::{Clock, FallibleSyncClock, SyncClock, SystemClock};
@@ -198,6 +198,12 @@ where
                     total_wait: running,
                     last,
                 } => {
+                    self.op.notify_retry(RetryScheduled {
+                        attempt,
+                        elapsed: post_elapsed,
+                        delay,
+                        outcome: &last,
+                    });
                     if delay.is_zero() {
                         drop(last);
                     } else if let Err((source, last)) = wait(&self.clock, delay, last) {

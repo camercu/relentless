@@ -66,6 +66,31 @@ fn code_can_be_generic_over_a_configured_builder() {
     );
 }
 
+#[test]
+fn observed_builder_and_event_are_nameable() {
+    fn observe<F, H>(
+        builder: Preconfigured<F>,
+        callback: H,
+    ) -> Preconfigured<relentless::Observed<F, H>>
+    where
+        F: FnMut(RetryState) -> Result<u32, &'static str>,
+        H: FnMut(relentless::RetryScheduled<'_, Result<u32, &'static str>>),
+    {
+        builder.on_retry(callback)
+    }
+    let builder = preconfigured(|_| Ok(SUCCESS_VALUE));
+    assert_eq!(
+        observe(builder, |_| panic!("no retry on success")).call(),
+        Ok(SUCCESS_VALUE)
+    );
+}
+
+#[test]
+fn operation_remains_dyn_compatible() {
+    let op: &mut dyn Operation<Blocking, Output = u32, Call = u32> = &mut |_| SUCCESS_VALUE;
+    assert_eq!(op.call_op(RetryState::for_attempt(1)), SUCCESS_VALUE);
+}
+
 /// Awaiting a generic async builder binds the outcome only, as the blocking
 /// one does: no bound names the future the operation returns.
 #[test]
@@ -106,7 +131,10 @@ fn generic_async_code_can_require_a_send_retry_future() {
 
     let builder =
         relentless::retry_async(|_| async { Ok::<u32, &str>(SUCCESS_VALUE) }).clock(ReadyClock);
-    assert_eq!(block_on(spawnable(builder)), Ok(SUCCESS_VALUE));
+    assert_eq!(
+        block_on(spawnable(builder.on_retry(|_| {}))),
+        Ok(SUCCESS_VALUE)
+    );
 }
 
 /// An in-flight retry stored in a struct field, as a hand-written future or

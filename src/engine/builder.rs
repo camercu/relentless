@@ -6,10 +6,11 @@
 //! `.call()` exists: the blocking loop lives in `sync_engine`, the future in
 //! `async_engine`. Every setter is written once, here, for both modes.
 
-use super::op::Operation;
+use super::op::{Attempt, Observed, Operation, RetryScheduled};
 use crate::clock::SystemClock;
 use crate::decision::{ClosureClassifier, IntoDecision, Until, When};
 use crate::policy::RetryPolicy;
+use crate::state::RetryState;
 use core::marker::PhantomData;
 use core::time::Duration;
 
@@ -134,6 +135,52 @@ impl<M, F, C, S, W, Cl> Retry<M, F, C, S, W, Cl> {
         P: Fn(&T) -> bool,
     {
         self.with_classifier(Until(done))
+    }
+
+    /// Observes each scheduled retry before the wait or async yield.
+    ///
+    /// The observer runs synchronously after classification, stop checks and
+    /// timeout clamping, even when the delay is zero. It never runs on success,
+    /// abort or exhaustion. A failed wait or async cancellation can still
+    /// prevent the next attempt. Keep the callback short: time spent in it
+    /// does not reduce the delay already chosen.
+    ///
+    /// Register one observer per execution. A mutable closure can borrow local
+    /// state, including when the builder borrows a [`RetryPolicy`].
+    ///
+    /// ```
+    /// use relentless::{clock::VirtualClock, retry, wait};
+    /// use core::time::Duration;
+    ///
+    /// let mut log = Vec::new();
+    /// let result = retry(|state| if state.attempt == 1 { Err("busy") } else { Ok(()) })
+    ///     .wait(wait::fixed(Duration::from_secs(5)))
+    ///     .timeout(Duration::from_secs(1))
+    ///     .on_retry(|event| {
+    ///         if let Err(error) = event.outcome {
+    ///             log.push((event.attempt, *error, event.delay));
+    ///         }
+    ///     })
+    ///     .clock(VirtualClock::new())
+    ///     .call();
+    /// assert_eq!(result, Ok(()));
+    /// assert_eq!(log, [(1, "busy", Duration::from_secs(1))]);
+    /// ```
+    #[must_use]
+    pub fn on_retry<R, H>(self, observer: H) -> Retry<M, Observed<F, H>, C, S, W, Cl>
+    where
+        F: FnMut(RetryState) -> R,
+        R: Attempt<M>,
+        H: FnMut(RetryScheduled<'_, R::Output>),
+    {
+        Retry::from_parts(
+            Observed {
+                op: self.op,
+                observer,
+            },
+            self.policy,
+            self.clock,
+        )
     }
 
     /// Sets a wall-clock budget for the whole execution.

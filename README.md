@@ -35,8 +35,9 @@ libraries make awkward:
 - **Strategy composition**, where `wait::fixed(50ms) + wait::exponential(100ms)`
   and `stop::attempts(5) | stop::elapsed(2s)` express complex behavior in one
   line.
-- **Stats**, where a run reports how many attempts it took, how long it spent
-  waiting, and why it stopped.
+- **Observation**, where `.on_retry()` shows which outcome triggered a retry
+  and how long the engine plans to wait. `.call_with_stats()` reports the
+  attempt count, total requested backoff and reason the run ended.
 
 All of this works in sync and async code, across `std`, `no_std`, and `wasm`
 targets.
@@ -169,9 +170,9 @@ tested example, with runnable programs in [`examples/`](./examples):
   sites, with strategies composed by `+`, `|` and `&`.
 - **[Error handling](https://docs.rs/relentless/latest/relentless/#error-handling)** — what `RetryError::Exhausted` and
   `Aborted` carry, and how to match them.
-- **[Observing retries](https://docs.rs/relentless/latest/relentless/#observing-retries)** — log the previous error
-  with `state.previous_delay` when a retry starts. This includes timeout
-  clamping and leaves the final error for the caller to report once.
+- **[Observing retries](https://docs.rs/relentless/latest/relentless/#observing-retries)** — use
+  `.on_retry()` to log the outcome and clamped delay before waiting.
+  Use `state.previous_delay` inside the operation to log only retries that start.
   ([`observing-retries.rs`](./examples/observing-retries.rs))
 - **Self-classifying outcomes** — implement `Outcome` for a domain type so it
   sorts itself into return / retry / abort with no `.decide` at the call site.

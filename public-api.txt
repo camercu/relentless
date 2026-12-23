@@ -1037,6 +1037,20 @@ impl<Inner> core::marker::Sync for relentless::DropStats<Inner> where Inner: cor
 impl<Inner> core::marker::UnsafeUnpin for relentless::DropStats<Inner> where Inner: core::marker::UnsafeUnpin
 impl<Inner> core::panic::unwind_safe::RefUnwindSafe for relentless::DropStats<Inner> where Inner: core::panic::unwind_safe::RefUnwindSafe
 impl<Inner> core::panic::unwind_safe::UnwindSafe for relentless::DropStats<Inner> where Inner: core::panic::unwind_safe::UnwindSafe
+pub struct relentless::Observed<F, H>
+impl<F: core::fmt::Debug, H: core::fmt::Debug> core::fmt::Debug for relentless::Observed<F, H>
+pub fn relentless::Observed<F, H>::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<M, F, H> relentless::Operation<M> for relentless::Observed<F, H> where F: relentless::Operation<M>, H: core::ops::function::FnMut(relentless::RetryScheduled<'_, <F as relentless::Operation>::Output>)
+pub type relentless::Observed<F, H>::Call = <F as relentless::Operation<M>>::Call
+pub type relentless::Observed<F, H>::Output = <F as relentless::Operation<M>>::Output
+pub fn relentless::Observed<F, H>::call_op(&mut self, state: relentless::RetryState) -> Self::Call
+impl<F, H> core::marker::Freeze for relentless::Observed<F, H> where F: core::marker::Freeze, H: core::marker::Freeze
+impl<F, H> core::marker::Send for relentless::Observed<F, H> where F: core::marker::Send, H: core::marker::Send
+impl<F, H> core::marker::Sync for relentless::Observed<F, H> where F: core::marker::Sync, H: core::marker::Sync
+impl<F, H> core::marker::Unpin for relentless::Observed<F, H> where F: core::marker::Unpin, H: core::marker::Unpin
+impl<F, H> core::marker::UnsafeUnpin for relentless::Observed<F, H> where F: core::marker::UnsafeUnpin, H: core::marker::UnsafeUnpin
+impl<F, H> core::panic::unwind_safe::RefUnwindSafe for relentless::Observed<F, H> where F: core::panic::unwind_safe::RefUnwindSafe, H: core::panic::unwind_safe::RefUnwindSafe
+impl<F, H> core::panic::unwind_safe::UnwindSafe for relentless::Observed<F, H> where F: core::panic::unwind_safe::UnwindSafe, H: core::panic::unwind_safe::UnwindSafe
 pub struct relentless::Retry<M, F, C, S, W, Cl>
 impl<F, C, S, W, Cl, O> relentless::Retry<relentless::Async, F, C, S, W, Cl> where F: relentless::Operation<relentless::Async, Output = O>, C: relentless::Decide<O>, S: relentless::stop::Stop, W: relentless::wait::Wait, Cl: relentless::clock::AsyncClock
 pub fn relentless::Retry<relentless::Async, F, C, S, W, Cl>::call(self) -> relentless::DropStats<relentless::AsyncRun<F, C, S, W, Cl>>
@@ -1050,6 +1064,7 @@ pub fn relentless::Retry<relentless::Blocking, F, C, S, W, Cl>::call_with_stats(
 impl<M, F, C, S, W, Cl> relentless::Retry<M, F, C, S, W, Cl>
 pub fn relentless::Retry<M, F, C, S, W, Cl>::clock<NewClock>(self, clock: NewClock) -> relentless::Retry<M, F, C, S, W, NewClock>
 pub fn relentless::Retry<M, F, C, S, W, Cl>::decide<O, D, NewC>(self, classifier: NewC) -> relentless::Retry<M, F, relentless::ClosureClassifier<NewC>, S, W, Cl> where F: relentless::Operation<M, Output = O>, NewC: core::ops::function::Fn(O) -> D, D: relentless::IntoDecision<O>
+pub fn relentless::Retry<M, F, C, S, W, Cl>::on_retry<R, H>(self, observer: H) -> relentless::Retry<M, relentless::Observed<F, H>, C, S, W, Cl> where F: core::ops::function::FnMut(relentless::RetryState) -> R, R: relentless::Attempt<M>, H: core::ops::function::FnMut(relentless::RetryScheduled<'_, <R as relentless::Attempt>::Output>)
 pub fn relentless::Retry<M, F, C, S, W, Cl>::stop<NewStop>(self, stop: NewStop) -> relentless::Retry<M, F, C, NewStop, W, Cl>
 pub fn relentless::Retry<M, F, C, S, W, Cl>::timeout(self, dur: core::time::Duration) -> Self
 pub fn relentless::Retry<M, F, C, S, W, Cl>::until<T, E, P>(self, done: P) -> relentless::Retry<M, F, relentless::Until<P>, S, W, Cl> where F: relentless::Operation<M, Output = core::result::Result<T, E>>, P: core::ops::function::Fn(&T) -> bool
@@ -1095,6 +1110,29 @@ impl<S, W, C> core::marker::Unpin for relentless::RetryPolicy<S, W, C> where S: 
 impl<S, W, C> core::marker::UnsafeUnpin for relentless::RetryPolicy<S, W, C> where S: core::marker::UnsafeUnpin, W: core::marker::UnsafeUnpin, C: core::marker::UnsafeUnpin
 impl<S, W, C> core::panic::unwind_safe::RefUnwindSafe for relentless::RetryPolicy<S, W, C> where S: core::panic::unwind_safe::RefUnwindSafe, W: core::panic::unwind_safe::RefUnwindSafe, C: core::panic::unwind_safe::RefUnwindSafe
 impl<S, W, C> core::panic::unwind_safe::UnwindSafe for relentless::RetryPolicy<S, W, C> where S: core::panic::unwind_safe::UnwindSafe, W: core::panic::unwind_safe::UnwindSafe, C: core::panic::unwind_safe::UnwindSafe
+#[non_exhaustive] pub struct relentless::RetryScheduled<'a, O>
+pub relentless::RetryScheduled::attempt: u32
+pub relentless::RetryScheduled::delay: core::time::Duration
+pub relentless::RetryScheduled::elapsed: core::time::Duration
+pub relentless::RetryScheduled::outcome: &'a O
+impl<'a, O: core::cmp::Eq> core::cmp::Eq for relentless::RetryScheduled<'a, O>
+impl<'a, O: core::cmp::PartialEq> core::cmp::PartialEq for relentless::RetryScheduled<'a, O>
+pub fn relentless::RetryScheduled<'a, O>::eq(&self, other: &relentless::RetryScheduled<'a, O>) -> bool
+impl<'a, O: core::fmt::Debug> core::fmt::Debug for relentless::RetryScheduled<'a, O>
+pub fn relentless::RetryScheduled<'a, O>::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<'a, O: core::hash::Hash> core::hash::Hash for relentless::RetryScheduled<'a, O>
+pub fn relentless::RetryScheduled<'a, O>::hash<__H: core::hash::Hasher>(&self, state: &mut __H)
+impl<'a, O> core::marker::StructuralPartialEq for relentless::RetryScheduled<'a, O>
+impl<O> core::clone::Clone for relentless::RetryScheduled<'_, O>
+pub fn relentless::RetryScheduled<'_, O>::clone(&self) -> Self
+impl<O> core::marker::Copy for relentless::RetryScheduled<'_, O>
+impl<'a, O> core::marker::Freeze for relentless::RetryScheduled<'a, O>
+impl<'a, O> core::marker::Send for relentless::RetryScheduled<'a, O> where O: core::marker::Sync
+impl<'a, O> core::marker::Sync for relentless::RetryScheduled<'a, O> where O: core::marker::Sync
+impl<'a, O> core::marker::Unpin for relentless::RetryScheduled<'a, O>
+impl<'a, O> core::marker::UnsafeUnpin for relentless::RetryScheduled<'a, O>
+impl<'a, O> core::panic::unwind_safe::RefUnwindSafe for relentless::RetryScheduled<'a, O> where O: core::panic::unwind_safe::RefUnwindSafe
+impl<'a, O> core::panic::unwind_safe::UnwindSafe for relentless::RetryScheduled<'a, O> where O: core::panic::unwind_safe::RefUnwindSafe
 #[non_exhaustive] pub struct relentless::RetryState
 pub relentless::RetryState::attempt: u32
 pub relentless::RetryState::elapsed: core::time::Duration
@@ -1271,6 +1309,10 @@ pub trait relentless::Operation<M>: relentless::engine::op::sealed::SealedOp<M>
 pub type relentless::Operation::Call: relentless::Attempt<M, Output = Self::Output>
 pub type relentless::Operation::Output
 pub fn relentless::Operation::call_op(&mut self, state: relentless::RetryState) -> Self::Call
+impl<M, F, H> relentless::Operation<M> for relentless::Observed<F, H> where F: relentless::Operation<M>, H: core::ops::function::FnMut(relentless::RetryScheduled<'_, <F as relentless::Operation>::Output>)
+pub type relentless::Observed<F, H>::Call = <F as relentless::Operation<M>>::Call
+pub type relentless::Observed<F, H>::Output = <F as relentless::Operation<M>>::Output
+pub fn relentless::Observed<F, H>::call_op(&mut self, state: relentless::RetryState) -> Self::Call
 impl<M, R, F> relentless::Operation<M> for F where F: core::ops::function::FnMut(relentless::RetryState) -> R, R: relentless::Attempt<M>
 pub type F::Call = R
 pub type F::Output = <R as relentless::Attempt<M>>::Output

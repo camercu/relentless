@@ -141,6 +141,31 @@
 //!
 //! # Observing retries
 //!
+//! Use [`.on_retry()`](Retry::on_retry) to see **scheduled retries** before
+//! waiting. Each [`RetryScheduled`] pairs the outcome chosen by the classifier
+//! with the delay after timeout clamping. Terminal failures stay with the
+//! caller. A failed wait or a dropped async future can prevent a scheduled
+//! attempt from starting.
+//!
+//! ```
+//! use relentless::{clock::VirtualClock, retry};
+//! use std::io;
+//!
+//! let read = || Err::<(), _>(io::Error::from(io::ErrorKind::TimedOut));
+//! let (result, stats) = retry(|_| read())
+//!     .when(|error| error.kind() == io::ErrorKind::TimedOut)
+//!     .on_retry(|event| {
+//!         if let Err(error) = event.outcome {
+//!             eprintln!("attempt {} failed ({error}), retry in {:?}", event.attempt, event.delay);
+//!         }
+//!     })
+//!     .clock(VirtualClock::new())
+//!     .call_with_stats();
+//! if let Err(error) = result {
+//!     eprintln!("{} after {} attempts ({error})", stats.stop_reason, stats.attempts);
+//! }
+//! ```
+//!
 //! To log a failed attempt **only when another attempt starts**, keep the
 //! error in the operation closure. The next [`RetryState`] supplies the
 //! previous delay after timeout clamping. This is the scheduled duration,
@@ -170,12 +195,8 @@
 //! ```
 //!
 //! For an owned error, save its formatted message instead. Handle the final
-//! result once after the loop. `.call_with_stats()` adds the attempt count,
-//! total wait and [`StopReason`].
-//!
-//! For a message **before** waiting, wrap [`Wait`]. Its [`Wait::next_wait`]
-//! sees the proposed delay before timeout clamping. A scheduled retry may
-//! never start if the blocking wait fails or the caller drops an async run.
+//! result once after the loop. [`RetryStats`] reports completed attempts,
+//! requested backoff for completed waits and the [`StopReason`].
 //!
 //! # Error handling
 //!
@@ -419,7 +440,8 @@ pub use decision::Decide;
 #[doc(hidden)]
 pub use decision::IntoDecision;
 pub use engine::{
-    FallibleRetryError, Retry, RetryError, RetryResult, RetryStats, StopReason, retry, retry_async,
+    FallibleRetryError, Retry, RetryError, RetryResult, RetryScheduled, RetryStats, StopReason,
+    retry, retry_async,
 };
 // The builder's type-state plumbing. You never write these to *use* the
 // crate — you pass closures and `.await` or `.call()` the result — but they
@@ -427,7 +449,7 @@ pub use engine::{
 // storing a configured builder in a struct field, or returning one from a
 // helper, means writing them out. Unreachable names there would be a dead end,
 // and dead tokens on the crate's own entry-point pages.
-pub use engine::{Async, Blocking, Operation};
+pub use engine::{Async, Blocking, Observed, Operation};
 // Sealed: the item bound on `Operation::Call`. Reachable because that bound is
 // public, hidden because no consumer writes it.
 #[doc(hidden)]

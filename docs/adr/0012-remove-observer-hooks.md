@@ -4,7 +4,8 @@ Date: 2026-11-13
 
 ## Status
 
-Accepted. Later the `with_stats` wrapper it keeps became the terminal
+Accepted. [ADR-0015](0015-observe-scheduled-retries.md) adds one observation
+point after timeout clamping. The `with_stats` wrapper became the terminal
 `call_with_stats` method, removing `RetryWithStats` and `AsyncRetryWithStats`.
 
 Supersedes [ADR-0003](0003-ungate-multi-hook-from-alloc.md) and

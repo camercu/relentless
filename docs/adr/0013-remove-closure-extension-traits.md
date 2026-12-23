@@ -4,7 +4,8 @@ Date: 2026-11-13
 
 ## Status
 
-Accepted
+Accepted. [ADR-0015](0015-observe-scheduled-retries.md) adds the observer
+adapter as a second implementation of `Operation`.
 
 Supersedes decision 6 of [ADR-0010](0010-one-builder-for-both-modes.md) (one
 merged `RetryExt` trait): there is no extension trait left to merge. Narrows

@@ -4,7 +4,7 @@
 //! wrapping one shared state machine. This suite replaces the manual
 //! "audit all four paths for drift" rule with an executable check: every
 //! scenario runs through both engines on a `VirtualClock` and the full
-//! observable traces — result, the state each attempt receives, sleeps,
+//! observable traces — result, the state each attempt receives, scheduled retries, sleeps,
 //! stats — must be identical.
 
 #![cfg(feature = "alloc")]
@@ -26,11 +26,31 @@ use relentless::{RetryStats, retry, retry_async, stop, wait};
 
 const ARBITRARY_ERROR: &str = "boom";
 
+#[derive(Debug, PartialEq)]
+struct Scheduled {
+    attempt: u32,
+    elapsed: Duration,
+    delay: Duration,
+    outcome: Result<u32, &'static str>,
+}
+
+impl From<relentless::RetryScheduled<'_, Result<u32, &'static str>>> for Scheduled {
+    fn from(event: relentless::RetryScheduled<'_, Result<u32, &'static str>>) -> Self {
+        Self {
+            attempt: event.attempt,
+            elapsed: event.elapsed,
+            delay: event.delay,
+            outcome: *event.outcome,
+        }
+    }
+}
+
 /// Everything observable about one execution, rendered comparable.
 #[derive(Debug, PartialEq)]
 struct Trace {
     result: String,
     attempt_log: Vec<String>,
+    scheduled: Vec<Scheduled>,
     sleeps: Vec<Duration>,
     stats: RetryStats,
 }
@@ -106,11 +126,13 @@ fn run_sync(scenario: &Scenario) -> Trace {
     let attempt_log: StateLog = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&attempt_log);
 
+    let mut scheduled = Vec::new();
     let scenario_run = scenario.clone();
     let exec = retry(move |state| {
         log(&seen, &state);
         scenario_run.outcome_for(state.attempt)
     })
+    .on_retry(|event| scheduled.push(Scheduled::from(event)))
     .stop(stop::attempts(scenario.max_attempts))
     .wait(scenario.wait.build())
     .clock(&clock);
@@ -129,6 +151,7 @@ fn run_sync(scenario: &Scenario) -> Trace {
     Trace {
         result: format!("{result:?}"),
         attempt_log: attempt_log.lock().expect("state log poisoned").clone(),
+        scheduled,
         sleeps: clock.waits(),
         stats,
     }
@@ -139,12 +162,14 @@ fn run_async(scenario: &Scenario) -> Trace {
     let attempt_log: StateLog = Arc::new(Mutex::new(Vec::new()));
     let seen = Arc::clone(&attempt_log);
 
+    let mut scheduled = Vec::new();
     let scenario_run = scenario.clone();
     let exec = retry_async(move |state| {
         log(&seen, &state);
         let outcome = scenario_run.outcome_for(state.attempt);
         core::future::ready(outcome)
     })
+    .on_retry(|event| scheduled.push(Scheduled::from(event)))
     .stop(stop::attempts(scenario.max_attempts))
     .wait(scenario.wait.build())
     .clock(&clock);
@@ -167,6 +192,7 @@ fn run_async(scenario: &Scenario) -> Trace {
     Trace {
         result: format!("{result:?}"),
         attempt_log: attempt_log.lock().expect("state log poisoned").clone(),
+        scheduled,
         sleeps: clock.waits(),
         stats,
     }
@@ -176,6 +202,15 @@ fn run_async(scenario: &Scenario) -> Trace {
 fn assert_parity(scenario: &Scenario) {
     let sync_trace = run_sync(scenario);
     let async_trace = run_async(scenario);
+    assert_eq!(sync_trace.scheduled, async_trace.scheduled);
+    assert_eq!(
+        sync_trace.scheduled.len(),
+        sync_trace.stats.attempts as usize - 1
+    );
+    for (attempt, event) in (1..sync_trace.stats.attempts).zip(&sync_trace.scheduled) {
+        assert_eq!(event.attempt, attempt);
+        assert_eq!(event.outcome, scenario.outcome_for(attempt));
+    }
     // Field-by-field so a failure names the diverged dimension directly.
     assert_eq!(
         sync_trace.result, async_trace.result,
@@ -254,6 +289,7 @@ fn parity_zero_wait() {
         3,
         WaitKind::Fixed(Duration::ZERO),
     );
+    assert_eq!(run_sync(&scenario).scheduled[0].delay, Duration::ZERO);
     assert_parity(&scenario);
 }
 
@@ -308,6 +344,12 @@ fn parity_timeout_clamps_final_sleep() {
     scenario.timeout = Some(Duration::from_millis(250));
 
     let trace = run_sync(&scenario);
+    let last = trace
+        .scheduled
+        .last()
+        .expect("retry at the budget boundary");
+    assert_eq!(last.elapsed, Duration::from_millis(200));
+    assert_eq!(last.delay, Duration::from_millis(50));
     assert_eq!(
         trace.sleeps.last(),
         Some(&Duration::from_millis(50)),

@@ -86,13 +86,21 @@ fn failed_wait_returns_the_outcome_chosen_by_the_classifier() {
         fail_on: Some(1),
         ..PortClock::default()
     };
+    let mut scheduled = 0;
     let error = retry(|_| Err::<(), _>("original"))
         .decide(|_| Verdict::<(), (), _>::Retry(Err("classified")))
+        .on_retry(|event| {
+            scheduled += 1;
+            assert_eq!(clock.waits.get(), 0);
+            assert_eq!(event.outcome, &Err("classified"));
+            assert_eq!(event.delay, DELAY);
+        })
         .wait(wait::fixed(DELAY))
         .clock(&clock)
         .call_fallible()
         .unwrap_err();
     assert_eq!(error.stop_reason(), StopReason::WaitFailed);
+    assert_eq!(scheduled, 1);
     assert_eq!(error.into_last(), Some(Err("classified")));
 }
 

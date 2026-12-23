@@ -117,10 +117,13 @@ fn concrete_sync_retry_execution_is_allocation_free() {
         .call();
 
     let (min_allocations, min_bytes) = min_allocated_during(|| {
+        let mut retries = 0;
         let _ = policy
             .retry(|_| Err::<i32, &str>(ERROR_VALUE))
+            .on_retry(|_| retries += 1)
             .clock(InstantClock::new())
             .call();
+        assert_eq!(retries, MAX_ATTEMPTS - 1);
     });
 
     assert_eq!(min_allocations, 0, "concrete execution should not allocate");
@@ -224,6 +227,7 @@ fn async_retry_execution_is_allocation_free_after_warmup() {
                         }
                     }
                 })
+                .on_retry(|event| assert_eq!(event.attempt, call_count.get()))
                 .clock(&async_clock)
                 .call(),
         )

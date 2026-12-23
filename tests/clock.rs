@@ -521,6 +521,7 @@ mod recording {
         use relentless::{clock::TokioClock, retry_async};
 
         let clock = Recording::new(TokioClock::new());
+        let mut scheduled = 0;
         let mut calls = 0;
         {
             let mut run = pin!(
@@ -529,10 +530,13 @@ mod recording {
                     core::future::ready(None::<()>)
                 })
                 .clock(&clock)
+                .on_retry(|_| scheduled += 1)
                 .call()
             );
             assert!(poll_once(&mut run).is_pending());
+            assert!(poll_once(&mut run).is_pending());
         }
+        assert_eq!(scheduled, 1);
         assert_eq!(calls, 1);
         assert!(clock.waits().is_empty());
     }

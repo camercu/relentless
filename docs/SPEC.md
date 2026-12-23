@@ -741,7 +741,8 @@ references. The operation receives `RetryState` by value on each invocation.
 both modes. The mode marker `M` (`Blocking` or `Async`) is fixed by the entry
 point. The policy path starts from borrowed strategies, and the free-function
 path owns them. Every builder exposes strategy overrides
-(`.stop`/`.wait`/`.when`/`.until`/`.decide`), `.clock` and `.timeout`.
+(`.stop`/`.wait`/`.when`/`.until`/`.decide`), `.clock`, `.timeout` and a per-run
+`.on_retry` observer (§8).
 The mode and clock capabilities determine which terminal methods are
 available (§6.4–6.5). A strategy override on a policy-borrowed builder
 replaces the borrowed slot for that call only, leaving the policy unchanged.
@@ -854,6 +855,7 @@ loop:
         If it fires: return Err(Exhausted { last: o }).
     6.  Compute the proposed delay via Wait::next_wait.
     7.  If a timeout is configured, clamp delay to max(0, timeout - elapsed).
+        Notify the observer, if present, with attempt, elapsed, delay and &o.
     8.  If delay > zero, wait for it via the clock; if it is zero, skip the
         clock (and, on the async path, yield cooperatively) per 3.2.8.
         On wait failure, terminate per 6.4.6. Otherwise pass the applied
@@ -944,7 +946,22 @@ Fallible blocking calls wrap either `RetryError` in `FallibleRetryError::Retry`.
 
 ## 8. Observing retries
 
-**8.1** The crate has no hook callbacks.
+**8.1** A builder accepts one `.on_retry(f)` per execution in either mode,
+including without `alloc`. The synchronous `FnMut(RetryScheduled<'_, O>)`
+receives a borrowed view of the scheduling decision. It runs exactly once
+after a retry passes the stop and timeout checks and the delay is clamped,
+before any wait or cooperative yield. Zero delays count. Return, abort and
+exhaustion produce no event. There is no callback on drop.
+
+- `attempt` is the one-based number of the attempt just completed.
+- `elapsed` is the post-operation sample used for the stop check.
+- `delay` is the requested delay after clamping. Observer time does not
+  trigger a second clock read or a new scheduling decision.
+- `outcome` borrows the value in `Verdict::Retry`, which can differ from
+  the original operation result and need not be an error.
+
+A failed blocking wait or a dropped async future can prevent the scheduled
+attempt from starting. For other observation points use the following.
 
 - At the start of each attempt the operation receives `RetryState` (§3.6).
   To log only retries that start, save the preceding error message in the
@@ -953,8 +970,7 @@ Fallible blocking calls wrap either `RetryError` in `FallibleRetryError::Retry`.
 - To observe every outcome, inspect it before returning from the operation.
 - On exit the caller receives the result and can request statistics (§6.6).
 - Before a wait a `Wait` wrapper sees the proposed delay before timeout
-  clamping (§11.4). A retry may be scheduled without another attempt
-  starting if a blocking wait fails or the caller drops the async future.
+  clamping (§11.4).
 
 **8.2**–**8.8** (retired with the hooks; numbers retained as tombstones so
 later numbering is stable)
@@ -1035,7 +1051,7 @@ Use operation-specific timeouts where a blocking call may hang.
 Async execution types (`Retry<Async, …>`, `AsyncRun`) are `Send` when all of the
 following are `Send`:
 
-- the operation closure
+- the operation closure and any retry observer
 - the operation's returned `Future`
 - the classifier, the stop strategy, and the wait strategy
 - the clock and its `AsyncClock::Wait` future
@@ -1047,7 +1063,7 @@ A builder from `RetryPolicy::retry_async` borrows the policy's classifier, stop
 strategy, and wait strategy. A shared reference is `Send` only when its target
 is `Sync`, so on that path those three must be `Sync`.
 
-**10.1** Async execution types are `Send` when the operation, its future, the classifier, the stop and wait strategies, and the clock and its `AsyncClock::Wait` are `Send`. When the classifier and strategies are borrowed from a `RetryPolicy`, each must be `Sync`.
+**10.1** Async execution types are `Send` when the operation, its observer (if any), its future, the classifier, the stop and wait strategies, and the clock and its `AsyncClock::Wait` are `Send`. When the classifier and strategies are borrowed from a `RetryPolicy`, each must be `Sync`.
 
 **10.2** Async execution types are `!Send` otherwise. The crate never adds
 unconditional `Send` bounds on public trait definitions (`Stop`, `Wait`,
@@ -1315,14 +1331,15 @@ Types:
 
 - `RetryPolicy`
 - `RetryError`, `FallibleRetryError`, `RetryResult`
-- `RetryStats`, `StopReason`
+- `RetryStats`, `StopReason`, `RetryScheduled`
 - `RetryState`
 - `Retry` (the builder, both modes), `AsyncRun`,
   `DropStats` (the async builder futures)
 - classifier vocabulary: `Decision`, `Verdict`, `DefaultClassifier`,
   `ClosureClassifier`, `When`, `Until`
 - builder type-state plumbing, named only when spelling out a configured
-  builder's type or bounds: `Blocking`, `Async` (mode markers)
+  builder's type or bounds: `Blocking`, `Async` (mode markers) and
+  `Observed<F, H>` (operation paired with its per-run observer)
 
 Traits:
 
@@ -1332,7 +1349,7 @@ Traits:
 - `Outcome` (user-implementable for owned outcome types); `Decide`,
   `IntoDecision` (sealed engine-facing classifier traits, named only in bounds)
 - `Clock`, `SyncClock`, `FallibleSyncClock`, `AsyncClock` (re-exported from `clock`)
-- `Operation<M>` (sealed; implemented by closures, named
+- `Operation<M>` (sealed; implemented by closures and `Observed`, named
   only in bounds as `Operation<Blocking, Output = O>` or
   `Operation<Async, Output = O>`); `Attempt<M>` (sealed, hidden, the item
   bound on `Operation::Call`)
@@ -1389,6 +1406,7 @@ Composite types derive traits conditionally on their type parameters.
 |Type                   |`Clone`|`Copy`|`PartialEq`|`Eq`|`Hash`|`Default`|`Display` |
 |-----------------------|-------|------|-----------|----|------|---------|----------|
 |`RetryState`           |yes    |yes   |yes        |—   |—     |—        |—         |
+|`RetryScheduled<'a,O>`  |yes    |yes   |O          |O   |O     |—        |—         |
 |`RetryStats`           |yes    |yes   |yes        |yes |—     |—        |—         |
 |`StopReason`           |yes    |yes   |yes        |yes |yes   |—        |yes       |
 |`RetryError<A,O>`      |A,O    |—     |A,O        |A,O |—     |—        |†         |

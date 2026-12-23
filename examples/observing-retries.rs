@@ -1,4 +1,4 @@
-//! Log each retry as it starts and the terminal failure once on exit.
+//! Log scheduled retries before waiting and report the terminal failure once.
 //!
 //! Run with `cargo run --example observing-retries`.
 use core::time::Duration;
@@ -10,20 +10,19 @@ const BUDGET: Duration = Duration::from_millis(1_500);
 
 fn main() {
     let ping = || Err::<(), _>(io::Error::other("control plane unavailable"));
-    let mut previous = None;
-    let (result, stats) = retry(|state| {
-        if let (Some((attempt, message)), Some(delay)) = (previous.take(), state.previous_delay) {
-            eprintln!(
-                "attempt {attempt} failed ({message}), retrying now after a scheduled {delay:?}"
-            );
-        }
-        // Save the message so the original error can move into the classifier.
-        ping().inspect_err(|error| previous = Some((state.attempt, error.to_string())))
-    })
-    .wait(wait::exponential(FIRST_WAIT))
-    .timeout(BUDGET)
-    .clock(VirtualClock::new())
-    .call_with_stats();
+    let (result, stats) = retry(|_| ping())
+        .wait(wait::exponential(FIRST_WAIT))
+        .timeout(BUDGET)
+        .on_retry(|event| {
+            if let Err(error) = event.outcome {
+                eprintln!(
+                    "attempt {} failed ({error}), retry scheduled in {:?}",
+                    event.attempt, event.delay
+                );
+            }
+        })
+        .clock(VirtualClock::new())
+        .call_with_stats();
 
     // The second delay is clamped to the remaining 500 ms.
     assert_eq!(stats.total_wait, BUDGET);

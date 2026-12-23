@@ -10,6 +10,44 @@ use crate::state::RetryState;
 use core::future::Future;
 use core::pin::Pin;
 use core::task::{Context, Poll};
+use core::time::Duration;
+
+/// A retry scheduled by the engine, before the wait starts.
+///
+/// Passed to [`Retry::on_retry`](crate::Retry::on_retry). The observer can
+/// inspect the outcome without cloning it or holding it across the wait.
+#[derive(Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub struct RetryScheduled<'a, O> {
+    /// One-based number of the attempt that just completed.
+    pub attempt: u32,
+    /// Time since the run began, sampled after the operation and before classification.
+    pub elapsed: Duration,
+    /// Requested backoff after timeout clamping. May be zero.
+    pub delay: Duration,
+    /// The value the classifier returned in [`Verdict::Retry`](crate::Verdict::Retry).
+    /// A poll can retry an `Ok` value, and a classifier can replace the outcome.
+    pub outcome: &'a O,
+}
+
+// Copying a borrowed event does not require copying its outcome.
+impl<O> Copy for RetryScheduled<'_, O> {}
+
+impl<O> Clone for RetryScheduled<'_, O> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+/// An operation paired with its [`on_retry`](crate::Retry::on_retry) observer.
+///
+/// This occupies the operation slot of [`Retry`](crate::Retry). Helpers
+/// generic over [`Operation`] accept both plain and observed operations.
+#[derive(Debug)]
+pub struct Observed<F, H> {
+    pub(super) op: F,
+    pub(super) observer: H,
+}
 
 /// Mode marker: the execution blocks the calling thread while it waits.
 ///
@@ -33,7 +71,7 @@ pub enum Async {}
 // `Operation` and `Attempt`.
 #[allow(unreachable_pub)]
 mod sealed {
-    use super::{Async, Attempt, Blocking};
+    use super::{Async, Attempt, Blocking, Operation, RetryScheduled};
     use crate::state::RetryState;
     use core::future::Future;
 
@@ -42,9 +80,14 @@ mod sealed {
     impl<T> Sealed<Blocking> for T {}
     impl<F: Future> Sealed<Async> for F {}
 
-    /// Restricts [`Operation`](super::Operation) to closures: the entry points
-    /// accept nothing else.
-    pub trait SealedOp<M> {}
+    /// Only closures and the per-run observer adapter can drive attempts.
+    pub trait SealedOp<M> {
+        fn notify_retry(&mut self, _event: RetryScheduled<'_, <Self as Operation<M>>::Output>)
+        where
+            Self: Sized + Operation<M>,
+        {
+        }
+    }
     impl<M, R: Attempt<M>, F: FnMut(RetryState) -> R> SealedOp<M> for F {}
 
     /// Names the token `poll_attempt` takes in each mode.
@@ -123,9 +166,8 @@ impl<F: Future> Attempt<Async> for F {
 
 /// The operation a builder retries, in mode `M` ([`Blocking`] or [`Async`]).
 ///
-/// Implemented for `FnMut(RetryState) -> R` closures; sealed, so those are the
-/// only implementors. Name it in the bounds of code
-/// generic over a configured builder:
+/// Implemented for `FnMut(RetryState) -> R` closures and their [`Observed`]
+/// wrappers. Name it in the bounds of code generic over a configured builder:
 ///
 /// - `F: Operation<Blocking, Output = O>` to run a blocking builder;
 /// - `F: Operation<Async, Output = O>` to await an async one.
@@ -169,8 +211,7 @@ impl<F: Future> Attempt<Async> for F {
 /// assert_eq!(finish(builder), Ok(1));
 /// ```
 ///
-/// Every entry point takes a closure, so no other implementation could run;
-/// the trait is sealed to say so at compile time:
+/// The trait is sealed. Callers supply closures at the entry points:
 ///
 /// ```compile_fail
 /// use relentless::{Blocking, Operation, RetryState};
@@ -207,6 +248,29 @@ where
     type Call = R;
     fn call_op(&mut self, state: RetryState) -> R {
         (self)(state)
+    }
+}
+
+impl<M, F, H> sealed::SealedOp<M> for Observed<F, H>
+where
+    F: Operation<M>,
+    H: FnMut(RetryScheduled<'_, F::Output>),
+{
+    fn notify_retry(&mut self, event: RetryScheduled<'_, <Self as Operation<M>>::Output>) {
+        (self.observer)(event);
+    }
+}
+
+impl<M, F, H> Operation<M> for Observed<F, H>
+where
+    F: Operation<M>,
+    H: FnMut(RetryScheduled<'_, F::Output>),
+{
+    type Output = F::Output;
+    type Call = F::Call;
+
+    fn call_op(&mut self, state: RetryState) -> Self::Call {
+        self.op.call_op(state)
     }
 }
 
