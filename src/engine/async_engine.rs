@@ -83,7 +83,9 @@ where
     }
 
     /// Drives the async retry loop, yielding both the result and the
-    /// [`RetryStats`]. Cancellation and yielding work as in [`call`](Self::call).
+    /// [`RetryStats`]. On exhaustion, [`RetryStats::exhaustion_cause`] identifies
+    /// the stop strategy, timeout, or both. Cancellation and yielding work
+    /// as in [`call`](Self::call).
     ///
     /// # Panics
     ///

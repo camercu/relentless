@@ -37,7 +37,9 @@ libraries make awkward:
   line.
 - **Observation**, where `.on_retry()` shows which outcome triggered a retry
   and how long the engine plans to wait. `.call_with_stats()` reports the
-  attempt count, total requested backoff and reason the run ended.
+  attempt count, elapsed time and requested backoff for completed waits.
+  If retries ran out, `stats.exhaustion_cause` tells you whether the stop
+  strategy fired, the timeout elapsed, or both happened together.
 
 All of this works in sync and async code, across `std`, `no_std`, and `wasm`
 targets.
@@ -173,6 +175,7 @@ tested example, with runnable programs in [`examples/`](./examples):
 - **[Observing retries](https://docs.rs/relentless/latest/relentless/#observing-retries)** — use
   `.on_retry()` to log the outcome and clamped delay before waiting.
   Use `state.previous_delay` inside the operation to log only retries that start.
+  Report the final cause once with `.call_with_stats()`.
   ([`observing-retries.rs`](./examples/observing-retries.rs))
 - **Self-classifying outcomes** — implement `Outcome` for a domain type so it
   sorts itself into return / retry / abort with no `.decide` at the call site.

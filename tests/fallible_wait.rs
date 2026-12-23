@@ -78,6 +78,7 @@ fn failed_wait_returns_the_typed_error_without_another_attempt() {
     assert_eq!(stats.total_elapsed, DELAY / 2);
     assert_eq!(stats.total_wait, Duration::ZERO);
     assert_eq!(stats.stop_reason, StopReason::WaitFailed);
+    assert_eq!(stats.exhaustion_cause, None);
 }
 
 #[test]

@@ -198,6 +198,30 @@
 //! result once after the loop. [`RetryStats`] reports completed attempts,
 //! requested backoff for completed waits and the [`StopReason`].
 //!
+//! ## Why retries ran out
+//!
+//! On [`StopReason::Exhausted`], [`RetryStats::exhaustion_cause`] identifies
+//! the stop strategy, the timeout, or both. A run can hit its attempt limit
+//! exactly at the deadline. The same elapsed time alone cannot tell you
+//! whether another attempt would have been allowed.
+//!
+//! ```
+//! use core::time::Duration;
+//! use relentless::{ExhaustionCause, clock::VirtualClock, retry, stop, wait};
+//!
+//! let budget = Duration::from_secs(1);
+//! let (_, stats) = retry(|_| Err::<(), _>("busy"))
+//!     .stop(stop::attempts(2))
+//!     .wait(wait::fixed(budget))
+//!     .timeout(budget)
+//!     .clock(VirtualClock::new())
+//!     .call_with_stats();
+//!
+//! assert_eq!(stats.attempts, 2);
+//! assert_eq!(stats.total_wait, budget);
+//! assert_eq!(stats.exhaustion_cause, Some(ExhaustionCause::Both));
+//! ```
+//!
 //! # Error handling
 //!
 //! The retry loop returns `Ok(R)` — the value the classifier accepted — on
@@ -440,8 +464,8 @@ pub use decision::Decide;
 #[doc(hidden)]
 pub use decision::IntoDecision;
 pub use engine::{
-    FallibleRetryError, Retry, RetryError, RetryResult, RetryScheduled, RetryStats, StopReason,
-    retry, retry_async,
+    ExhaustionCause, FallibleRetryError, Retry, RetryError, RetryResult, RetryScheduled,
+    RetryStats, StopReason, retry, retry_async,
 };
 // The builder's type-state plumbing. You never write these to *use* the
 // crate — you pass closures and `.await` or `.call()` the result — but they

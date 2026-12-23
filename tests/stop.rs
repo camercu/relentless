@@ -312,6 +312,25 @@ impl Stop for CountingStop<'_> {
     }
 }
 
+#[test]
+fn expired_timeout_still_consults_the_strategy_exactly_once() {
+    let calls = Cell::new(0);
+    let (_, stats) = relentless::retry(|_| None::<()>)
+        .stop(CountingStop {
+            calls: &calls,
+            fires: true,
+        })
+        .timeout(Duration::ZERO)
+        .clock(relentless::clock::VirtualClock::new())
+        .call_with_stats();
+
+    assert_eq!(calls.get(), 1);
+    assert_eq!(
+        stats.exhaustion_cause,
+        Some(relentless::ExhaustionCause::Both)
+    );
+}
+
 // StopAny/StopAll must consult both sides on every call (no short-circuit) so a
 // stateful strategy on either side is never skipped. Each test puts the counted
 // strategy on the side the other operand already dominates — `attempts(1)` fires

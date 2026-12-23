@@ -22,7 +22,7 @@ use proptest::prelude::{Strategy, any, prop_assert_eq, proptest};
 #[cfg(feature = "alloc")]
 use relentless::clock::Recording;
 use relentless::clock::VirtualClock;
-use relentless::{RetryStats, retry, retry_async, stop, wait};
+use relentless::{ExhaustionCause, RetryStats, StopReason, retry, retry_async, stop, wait};
 
 const ARBITRARY_ERROR: &str = "boom";
 
@@ -202,6 +202,10 @@ fn run_async(scenario: &Scenario) -> Trace {
 fn assert_parity(scenario: &Scenario) {
     let sync_trace = run_sync(scenario);
     let async_trace = run_async(scenario);
+    assert_eq!(
+        sync_trace.stats.exhaustion_cause.is_some(),
+        sync_trace.stats.stop_reason == StopReason::Exhausted
+    );
     assert_eq!(sync_trace.scheduled, async_trace.scheduled);
     assert_eq!(
         sync_trace.scheduled.len(),
@@ -331,6 +335,30 @@ fn parity_until_polling() {
     assert_parity(&scenario);
 }
 
+/// The last attempt finishes at the same instant in every case.
+/// Only the engine knows which checks fired.
+#[test]
+fn parity_exhaustion_cause_at_the_same_elapsed_time() {
+    let delay = common::ARBITRARY_DELAY;
+    for (attempt_limit, budget, cause) in [
+        (2, delay * 2, ExhaustionCause::StopStrategy),
+        (3, delay, ExhaustionCause::Timeout),
+        (2, delay, ExhaustionCause::Both),
+    ] {
+        let mut scenario = Scenario::new(
+            vec![Err(ARBITRARY_ERROR)],
+            attempt_limit,
+            WaitKind::Fixed(delay),
+        );
+        scenario.timeout = Some(budget);
+        let stats = run_sync(&scenario).stats;
+        assert_eq!(stats.attempts, 2);
+        assert_eq!(stats.total_elapsed, delay);
+        assert_eq!(stats.exhaustion_cause, Some(cause));
+        assert_parity(&scenario);
+    }
+}
+
 /// GIVEN a timeout budget driven by the virtual clock, with sleep clamping
 /// WHEN both engines exhaust the budget
 /// THEN the traces (including the clamped final sleep) are identical
@@ -344,6 +372,7 @@ fn parity_timeout_clamps_final_sleep() {
     scenario.timeout = Some(Duration::from_millis(250));
 
     let trace = run_sync(&scenario);
+    assert_eq!(trace.stats.exhaustion_cause, Some(ExhaustionCause::Timeout));
     let last = trace
         .scheduled
         .last()

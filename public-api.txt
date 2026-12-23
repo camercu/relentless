@@ -859,6 +859,30 @@ impl<R, O> core::marker::Unpin for relentless::Decision<R, O> where R: core::mar
 impl<R, O> core::marker::UnsafeUnpin for relentless::Decision<R, O> where R: core::marker::UnsafeUnpin, O: core::marker::UnsafeUnpin
 impl<R, O> core::panic::unwind_safe::RefUnwindSafe for relentless::Decision<R, O> where R: core::panic::unwind_safe::RefUnwindSafe, O: core::panic::unwind_safe::RefUnwindSafe
 impl<R, O> core::panic::unwind_safe::UnwindSafe for relentless::Decision<R, O> where R: core::panic::unwind_safe::UnwindSafe, O: core::panic::unwind_safe::UnwindSafe
+pub enum relentless::ExhaustionCause
+pub relentless::ExhaustionCause::Both
+pub relentless::ExhaustionCause::StopStrategy
+pub relentless::ExhaustionCause::Timeout
+impl core::clone::Clone for relentless::ExhaustionCause
+pub fn relentless::ExhaustionCause::clone(&self) -> relentless::ExhaustionCause
+impl core::cmp::Eq for relentless::ExhaustionCause
+impl core::cmp::PartialEq for relentless::ExhaustionCause
+pub fn relentless::ExhaustionCause::eq(&self, other: &relentless::ExhaustionCause) -> bool
+impl core::fmt::Debug for relentless::ExhaustionCause
+pub fn relentless::ExhaustionCause::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::fmt::Display for relentless::ExhaustionCause
+pub fn relentless::ExhaustionCause::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl core::hash::Hash for relentless::ExhaustionCause
+pub fn relentless::ExhaustionCause::hash<__H: core::hash::Hasher>(&self, state: &mut __H)
+impl core::marker::Copy for relentless::ExhaustionCause
+impl core::marker::StructuralPartialEq for relentless::ExhaustionCause
+impl core::marker::Freeze for relentless::ExhaustionCause
+impl core::marker::Send for relentless::ExhaustionCause
+impl core::marker::Sync for relentless::ExhaustionCause
+impl core::marker::Unpin for relentless::ExhaustionCause
+impl core::marker::UnsafeUnpin for relentless::ExhaustionCause
+impl core::panic::unwind_safe::RefUnwindSafe for relentless::ExhaustionCause
+impl core::panic::unwind_safe::UnwindSafe for relentless::ExhaustionCause
 #[non_exhaustive] pub enum relentless::FallibleRetryError<A, O, E>
 pub relentless::FallibleRetryError::Retry(relentless::RetryError<A, O>)
 pub relentless::FallibleRetryError::WaitFailed
@@ -1158,6 +1182,7 @@ impl core::panic::unwind_safe::RefUnwindSafe for relentless::RetryState
 impl core::panic::unwind_safe::UnwindSafe for relentless::RetryState
 pub struct relentless::RetryStats
 pub relentless::RetryStats::attempts: u32
+pub relentless::RetryStats::exhaustion_cause: core::option::Option<relentless::ExhaustionCause>
 pub relentless::RetryStats::stop_reason: relentless::StopReason
 pub relentless::RetryStats::total_elapsed: core::time::Duration
 pub relentless::RetryStats::total_wait: core::time::Duration

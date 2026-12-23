@@ -73,7 +73,8 @@ where
     }
 
     /// Drives the retry loop and returns both the result and the
-    /// [`RetryStats`].
+    /// [`RetryStats`]. On exhaustion, [`RetryStats::exhaustion_cause`] identifies
+    /// the stop strategy, timeout, or both.
     ///
     /// # Errors
     ///
@@ -131,7 +132,8 @@ where
     /// As with [`call_fallible`](Self::call_fallible), the driver holds the
     /// retry outcome and its resources until the wait finishes.
     /// A failed wait contributes any elapsed time to `total_elapsed`. It
-    /// adds neither an attempt nor a completed wait to the stats.
+    /// adds neither an attempt nor a completed wait to the stats and leaves
+    /// [`RetryStats::exhaustion_cause`] empty.
     ///
     /// # Errors
     /// Returns [`FallibleRetryError`] on abort, exhaustion, or wait failure.
@@ -214,6 +216,7 @@ where
                                 total_elapsed: elapsed.read(&self.clock),
                                 total_wait,
                                 stop_reason: StopReason::WaitFailed,
+                                exhaustion_cause: None,
                             },
                         );
                     }

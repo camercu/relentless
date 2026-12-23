@@ -15,8 +15,8 @@ use common::block_on;
 use core::cell::Cell;
 use core::time::Duration;
 use relentless::clock::VirtualClock;
+use relentless::{ExhaustionCause, RetryStats, StopReason, stop, wait};
 use relentless::{RetryError, RetryPolicy};
-use relentless::{RetryStats, StopReason, stop, wait};
 use std::rc::Rc;
 
 #[test]
@@ -105,6 +105,29 @@ fn sync_first_attempt_success_has_minimal_stats() {
     // total_wait exactly.
     assert_eq!(stats.total_elapsed, stats.total_wait);
     assert_eq!(stats.stop_reason, StopReason::Returned);
+}
+
+#[test]
+fn terminal_verdict_takes_precedence_over_both_limits() {
+    for outcome in [Ok(ARBITRARY_VALUE), Err(ARBITRARY_ERROR)] {
+        let (_, stats) = relentless::retry(|_| outcome)
+            .when(|_| false)
+            .stop(stop::attempts(1))
+            .timeout(Duration::ZERO)
+            .clock(VirtualClock::new())
+            .call_with_stats();
+        assert_eq!(stats.exhaustion_cause, None);
+    }
+}
+
+#[test]
+fn elapsed_stop_is_a_strategy_even_without_a_timeout() {
+    let (_, stats) = relentless::retry(|_| None::<()>)
+        .stop(stop::elapsed(ARBITRARY_DELAY))
+        .wait(wait::fixed(ARBITRARY_DELAY))
+        .clock(VirtualClock::new())
+        .call_with_stats();
+    assert_eq!(stats.exhaustion_cause, Some(ExhaustionCause::StopStrategy));
 }
 
 #[test]
@@ -382,6 +405,7 @@ fn retry_stats_implements_debug_and_clone() {
         total_elapsed: Duration::from_secs(1),
         total_wait: ARBITRARY_DELAY,
         stop_reason: StopReason::Returned,
+        exhaustion_cause: None,
     };
 
     let cloned = stats;
@@ -526,6 +550,16 @@ fn stop_reason_display_format() {
     assert_eq!(format!("{}", StopReason::Exhausted), "retries exhausted");
 }
 
+#[test]
+fn exhaustion_cause_display_names_the_limits() {
+    assert_eq!(ExhaustionCause::StopStrategy.to_string(), "stop strategy");
+    assert_eq!(ExhaustionCause::Timeout.to_string(), "timeout");
+    assert_eq!(
+        ExhaustionCause::Both.to_string(),
+        "stop strategy and timeout"
+    );
+}
+
 /// §14
 #[test]
 fn retry_stats_implements_copy() {
@@ -534,6 +568,7 @@ fn retry_stats_implements_copy() {
         total_elapsed: Duration::ZERO,
         total_wait: Duration::from_millis(5),
         stop_reason: StopReason::Exhausted,
+        exhaustion_cause: Some(ExhaustionCause::StopStrategy),
     };
     let a = stats; // copy
     let b = stats; // copy again — would fail if stats were moved

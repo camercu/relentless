@@ -589,8 +589,7 @@ pub enum StopReason {
     Returned,
     /// The classifier aborted — the loop returned `RetryError::Aborted`.
     Aborted,
-    /// The stop strategy fired while the classifier still wanted to retry —
-    /// the loop returned `RetryError::Exhausted`.
+    /// The stop strategy, timeout, or both prevented another retry.
     Exhausted,
     /// A fallible blocking clock failed during a wait.
     WaitFailed,
@@ -622,6 +621,14 @@ pub struct RetryStats {
     pub total_wait: Duration,
     /// Why the retry loop terminated.
     pub stop_reason: StopReason,
+    /// Which checks ended an exhausted run.
+    pub exhaustion_cause: Option<ExhaustionCause>,
+}
+
+pub enum ExhaustionCause {
+    StopStrategy,
+    Timeout,
+    Both,
 }
 ```
 
@@ -639,6 +646,22 @@ a blocking wait fails.
 
 **4.3.5** A failed blocking wait does not increment `attempts` or
 `total_wait`. `total_elapsed` includes any time spent in the failed wait.
+
+**4.3.6** `exhaustion_cause` is `Some` exactly when `stop_reason` is
+`Exhausted`. On the final `Retry` verdict the engine records the result of
+the stop strategy and the configured timeout check at the same boundary.
+It evaluates the strategy once, even if the timeout has elapsed.
+
+|Stop strategy fired|Timeout reached|Cause|`Display`|
+|---|---|---|---|
+|Yes|No or absent|`StopStrategy`|stop strategy|
+|No|Yes|`Timeout`|timeout|
+|Yes|Yes|`Both`|stop strategy and timeout|
+
+An explicit `stop::elapsed` belongs to the stop strategy, as does any
+composition of stop conditions. Only `.timeout()` on the policy or builder
+counts as a timeout. Return, abort and wait failure always report `None`,
+even at or past the deadline.
 
 ## 5. Policy model
 
@@ -906,8 +929,9 @@ The async loop uses the same transition order as sync execution.
 ### 6.6 Statistics
 
 Retry execution always tracks statistics internally. The cost is one `u32`
-counter, two `Duration` accumulators, and one `StopReason` — no additional
-allocations or timing beyond what the chosen clock already provides.
+counter, two `Duration` accumulators, a `StopReason` and an optional
+`ExhaustionCause`. Recording the cause needs no additional clock reads or
+allocations.
 
 Statistics are accessed via:
 
@@ -1178,9 +1202,10 @@ value for that call. It combines two behaviors:
 **11.4.3** When the clamped delay is zero, sleep is skipped entirely per the zero-duration
 sleep rule defined in the Wait section.
 
-**11.4.4** The stop reason when timeout causes termination is `Exhausted`, since the
-elapsed stop fired. Users can distinguish timeout from attempt exhaustion by
-comparing `RetryStats.total_elapsed` against their timeout duration.
+**11.4.4** A timeout that prevents another retry ends the run with
+`StopReason::Exhausted`. The cause is `ExhaustionCause::Timeout` when the
+stop strategy would have allowed another attempt, or `ExhaustionCause::Both`
+when it also fired (§4.3.6).
 
 Timeout reads elapsed time from the mandatory clock, so it always has a time
 source; the only way it can silently misbehave is a non-advancing clock
@@ -1331,7 +1356,7 @@ Types:
 
 - `RetryPolicy`
 - `RetryError`, `FallibleRetryError`, `RetryResult`
-- `RetryStats`, `StopReason`, `RetryScheduled`
+- `RetryStats`, `StopReason`, `ExhaustionCause`, `RetryScheduled`
 - `RetryState`
 - `Retry` (the builder, both modes), `AsyncRun`,
   `DropStats` (the async builder futures)
@@ -1409,6 +1434,7 @@ Composite types derive traits conditionally on their type parameters.
 |`RetryScheduled<'a,O>`  |yes    |yes   |O          |O   |O     |—        |—         |
 |`RetryStats`           |yes    |yes   |yes        |yes |—     |—        |—         |
 |`StopReason`           |yes    |yes   |yes        |yes |yes   |—        |yes       |
+|`ExhaustionCause`      |yes    |yes   |yes        |yes |yes   |—        |yes       |
 |`RetryError<A,O>`      |A,O    |—     |A,O        |A,O |—     |—        |†         |
 |`FallibleRetryError<A,O,E>`|A,O,E|—|A,O,E|A,O,E|—|—|‡|
 |All stop strategy types|yes    |yes   |yes        |yes |—     |—        |—         |

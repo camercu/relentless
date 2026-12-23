@@ -5,7 +5,7 @@
 //! and perform any wait.
 
 use super::error::RetryError;
-use super::stats::{RetryStats, StopReason};
+use super::stats::{ExhaustionCause, RetryStats, StopReason};
 use crate::decision::{Decide, Verdict};
 use crate::policy::RetryPolicy;
 use crate::state::RetryState;
@@ -81,28 +81,35 @@ where
         .with_elapsed(post_elapsed)
         .with_previous_delay(previous_delay);
 
-    let stats_for = |reason| RetryStats {
+    let stats_for = |stop_reason, exhaustion_cause| RetryStats {
         attempts: attempt,
         total_elapsed: post_elapsed,
         total_wait,
-        stop_reason: reason,
+        stop_reason,
+        exhaustion_cause,
     };
 
     match classifier.decide(outcome) {
         Verdict::Return(value) => Step::Done {
             result: Ok(value),
-            stats: stats_for(StopReason::Returned),
+            stats: stats_for(StopReason::Returned, None),
         },
         Verdict::Abort(last) => Step::Done {
             result: Err(RetryError::Aborted { last }),
-            stats: stats_for(StopReason::Aborted),
+            stats: stats_for(StopReason::Aborted, None),
         },
         Verdict::Retry(last) => {
-            let timeout_exceeded = timeout.is_some_and(|t| post_elapsed >= t);
-            if stop.should_stop(&state) || timeout_exceeded {
+            let timed_out = timeout.is_some_and(|t| post_elapsed >= t);
+            let cause = match (stop.should_stop(&state), timed_out) {
+                (true, true) => Some(ExhaustionCause::Both),
+                (true, false) => Some(ExhaustionCause::StopStrategy),
+                (false, true) => Some(ExhaustionCause::Timeout),
+                (false, false) => None,
+            };
+            if cause.is_some() {
                 return Step::Done {
                     result: Err(RetryError::Exhausted { last }),
-                    stats: stats_for(StopReason::Exhausted),
+                    stats: stats_for(StopReason::Exhausted, cause),
                 };
             }
 
@@ -263,6 +270,7 @@ mod tests {
                     RetryError::Exhausted { last: Err("last") }
                 );
                 assert_eq!(stats.stop_reason, StopReason::Exhausted);
+                assert_eq!(stats.exhaustion_cause, Some(ExhaustionCause::StopStrategy));
                 assert_eq!(stats.total_wait, Duration::ZERO);
             }
             Step::Continue { .. } => panic!("expected Done, got Continue"),

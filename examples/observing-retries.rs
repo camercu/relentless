@@ -24,9 +24,17 @@ fn main() {
         .clock(VirtualClock::new())
         .call_with_stats();
 
-    // The second delay is clamped to the remaining 500 ms.
+    // The second delay is clamped to 500 ms. The third attempt reaches
+    // both the default attempt limit and the timeout.
     assert_eq!(stats.total_wait, BUDGET);
     if let Err(error) = result {
-        eprintln!("gave up after {} attempts: {error}", stats.attempts);
+        if let Some(cause) = stats.exhaustion_cause {
+            eprintln!(
+                "gave up after {} attempts ({cause}, {:?} elapsed, {:?} requested backoff): {error}",
+                stats.attempts, stats.total_elapsed, stats.total_wait
+            );
+        } else {
+            eprintln!("{error}");
+        }
     }
 }
