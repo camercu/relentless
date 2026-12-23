@@ -65,6 +65,11 @@ source — a delay source is board-specific and the crate does not guess. See
 clock*](https://docs.rs/relentless/latest/relentless/clock/index.html) for the
 two methods involved.
 
+If a blocking wait itself can fail, implement `FallibleSyncClock` and run
+the builder with `.call_fallible()` or `.call_fallible_with_stats()`. A
+failed wait ends the run immediately. `FallibleRetryError::WaitFailed`
+carries the clock error and the outcome the classifier chose to retry.
+
 ## The classifier: `when` → `until` → `decide`
 
 The engine's one big idea: every completed outcome is sorted into a **verdict** —

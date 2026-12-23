@@ -107,7 +107,7 @@ _Avoid_: sleeper, timer
 ### Termination and observation
 
 **Termination**:
-The end of an execution: returned, aborted or exhausted.
+An execution ends with a return, abort, exhaustion or failed blocking wait.
 _Avoid_: stop (reserved for the stop strategy), exit
 
 **Exhaustion**:
@@ -135,19 +135,20 @@ Scenario walked: poll a job with `.decide`, `stop::attempts(20)`, exponential wa
 | Compose stop strategies | | tenacity `stop_a \| stop_b` | `Stop::{or, and}`, `\|`, `&` |
 | Set a timeout | | tenacity `stop_after_delay` (partial) | `.timeout` |
 | Inject a clock | | | `.clock`, `TokioClock::new`, `EmbassyClock::new`, `FuturesTimerClock::new`, `GlooClock::with_now`, `VirtualClock::new` |
-| Request stats | | tenacity `.statistics` | `.call_with_stats` |
-| Run the execution | Execution started | | `.call()`, `.call_with_stats()` (sync, async) |
+| Request stats | | tenacity `.statistics` | `.call_with_stats`, `.call_fallible_with_stats` |
+| Run the execution | Execution started | | `.call()`, `.call_with_stats()` (sync, async), `.call_fallible()`, `.call_fallible_with_stats()` (sync) |
 | | Attempt starting | tenacity `before` | `RetryState` |
 | Run an attempt | Attempt completed | tenacity `after` | `Operation::call_op` |
 | Classify the outcome | Outcome returned; outcome retried; outcome aborted | | `Outcome::classify`, `When`, `Until`, `Verdict::{Return, Retry, Abort}`, `Decision::{Return, Retry}` |
 | Check the stop strategy | Stop strategy fired; timeout reached | tenacity `stop` | `Stop::should_stop` |
 | Compute the next delay | Delay computed; delay clamped to timeout | tenacity `wait` | `Wait::next_wait` |
-| Pause for the delay | Delay elapsed | | `SyncClock::wait`, `AsyncClock::wait_async` |
+| Pause for the delay | Delay elapsed | | `SyncClock::wait`, `FallibleSyncClock::try_wait`, `AsyncClock::wait_async` |
 | Read elapsed time | | | `Clock::now` |
 | | Execution returned | | `StopReason::Returned`, `Ok(R)` |
 | | Execution aborted | | `StopReason::Aborted`, `RetryError::Aborted` |
 | | Execution exhausted | tenacity `RetryError` | `StopReason::Exhausted`, `RetryError::Exhausted` |
-| | Execution terminated (any) | tenacity `retry_error_callback` | `.call_with_stats()`, `RetryStats::{attempts, total_elapsed, stop_reason}` |
+| | Blocking wait failed | | `StopReason::WaitFailed`, `FallibleRetryError::WaitFailed` |
+| | Execution terminated (any) | tenacity `retry_error_callback` | `.call_with_stats()`, `.call_fallible_with_stats()`, `RetryStats::{attempts, total_elapsed, total_wait, stop_reason}` |
 | Inspect the failure | | | `RetryError::{stop_reason, last, into_last, last_error, into_last_error}` |
 | Advance a virtual clock | Virtual time advanced | | `VirtualClock::advance` |
 | Record the delays | Delay recorded | | `Recording::{new, waits, inner}` |
@@ -157,13 +158,15 @@ Automations (event → command):
 
 - Attempt completed → classify the outcome.
 - Outcome retried → check the stop strategy.
-- Stop strategy not fired → compute the next delay → pause for the delay → run an attempt.
-- Timeout reached → clamp the delay to the remaining timeout; the stop check then fires on the next completed attempt.
+- Stop strategy or timeout fired → end with exhaustion.
+- Neither fired → compute the delay and clamp it to the remaining timeout.
+- Delay completed or zero → run another attempt.
+- Blocking wait failed → report the clock error and retry outcome.
 
 Views:
 
 - **Retry state** (`RetryState`): attempt number, elapsed time, previous delay; read by the operation, stop strategy and wait strategy.
-- **Retry stats** (`RetryStats`): read by the caller after `.call_with_stats()`.
+- **Retry stats** (`RetryStats`): read by the caller after `.call_with_stats()` or `.call_fallible_with_stats()`.
 
 Unmapped (plumbing, no domain verb): `Decide`, `IntoDecision`, `DefaultClassifier`, `ClosureClassifier`, `When`, `Until`, `Attempt`, `AsyncRun`, `DropStats`, `VirtualWait`, `RecordingWait`, combinator structs (`WaitCapped`, `WaitChain`, `WaitCombine`, `StopAny`, `StopAll`, `Wait*`/`Stop*` strategy structs), `RetryResult`, `SystemClock`, `prelude`.
 
@@ -174,7 +177,7 @@ Unmapped (plumbing, no domain verb): `Decide`, `IntoDecision`, `DefaultClassifie
 - A **Builder** holds exactly one **Clock**.
 - A **Retry execution** runs one or more **Attempts**; each **Attempt** produces exactly one **Outcome**.
 - The **Classifier** turns each **Outcome** into exactly one **Verdict**.
-- A **Retry** verdict leads to either another **Attempt** (after one **Delay**) or **Exhaustion**.
+- A **Retry** verdict can lead to another **Attempt**, **Exhaustion** or a failed blocking wait.
 - A **Return** or **Abort** verdict ends the **Retry execution** immediately; the **Stop strategy** is not consulted.
 - A **Timeout** acts as an extra **Stop strategy** (OR'd in) and clamps the final **Delay**.
 - The **Clock** supplies both **Elapsed time** and every **Delay**.

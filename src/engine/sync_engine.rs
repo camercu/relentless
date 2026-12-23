@@ -7,14 +7,14 @@ use super::builder::Retry;
 use super::elapsed::Elapsed;
 use super::op::{Blocking, Operation, ready_outcome};
 use super::step::{Progress, Step, step};
-use super::{RetryError, RetryStats};
-use crate::clock::{SyncClock, SystemClock};
+use super::{FallibleRetryError, RetryError, RetryStats, StopReason};
+use crate::clock::{Clock, FallibleSyncClock, SyncClock, SystemClock};
 use crate::decision::{Decide, DefaultClassifier};
 use crate::policy::RetryPolicy;
 use crate::state::RetryState;
 use crate::stop::{Stop, StopAfterAttempts};
 use crate::wait::{Wait, WaitExponential};
-use core::time::Duration;
+use core::{convert::Infallible, time::Duration};
 
 /// Default builder returned by [`retry`].
 type DefaultRetry<F> =
@@ -69,7 +69,7 @@ where
     /// implementor's own tests. No clock shipped with this crate can trigger
     /// it.
     pub fn call(self) -> Result<C::R, RetryError<C::A, O>> {
-        self.run().0
+        self.call_with_stats().0
     }
 
     /// Drives the retry loop and returns both the result and the
@@ -86,15 +86,84 @@ where
     /// [`call`](Self::call).
     #[allow(clippy::type_complexity)]
     pub fn call_with_stats(self) -> (Result<C::R, RetryError<C::A, O>>, RetryStats) {
-        self.run()
+        let (result, stats) = self.run_with_wait(|clock, delay, last| {
+            drop(last);
+            clock.wait(delay);
+            Ok::<_, (Infallible, O)>(())
+        });
+        (
+            result.map_err(|error| match error {
+                FallibleRetryError::Retry(error) => error,
+                FallibleRetryError::WaitFailed { source, .. } => match source {},
+            }),
+            stats,
+        )
+    }
+}
+
+impl<F, C, S, W, Cl, O> Retry<Blocking, F, C, S, W, Cl>
+where
+    F: Operation<Blocking, Output = O>,
+    C: Decide<O>,
+    S: Stop,
+    W: Wait,
+    Cl: FallibleSyncClock,
+{
+    /// Runs with a blocking clock whose wait can fail.
+    ///
+    /// The driver holds the classifier's `Verdict::Retry` outcome during each
+    /// wait so it can return it on failure. Release resources such as lock
+    /// guards before returning an outcome if they must be free during backoff.
+    ///
+    /// # Errors
+    /// Returns [`FallibleRetryError`] on abort, exhaustion, or wait failure.
+    /// A wait failure retains the last outcome and prevents another attempt.
+    ///
+    /// # Panics
+    /// Panics in debug builds if the injected clock moves backwards.
+    #[allow(clippy::type_complexity)]
+    pub fn call_fallible(self) -> Result<C::R, FallibleRetryError<C::A, O, Cl::Error>> {
+        self.call_fallible_with_stats().0
     }
 
-    /// Shared driver for [`call`](Self::call) and
-    /// [`call_with_stats`](Self::call_with_stats): runs the
-    /// loop and always produces [`RetryStats`] (they are `Copy`, so collecting
-    /// them unconditionally is free and keeps the loop allocation-free).
+    /// Runs with a fallible blocking clock and returns the result and stats.
+    ///
+    /// As with [`call_fallible`](Self::call_fallible), the driver holds the
+    /// retry outcome and its resources until the wait finishes.
+    /// A failed wait contributes any elapsed time to `total_elapsed`. It
+    /// adds neither an attempt nor a completed wait to the stats.
+    ///
+    /// # Errors
+    /// Returns [`FallibleRetryError`] on abort, exhaustion, or wait failure.
+    ///
+    /// # Panics
+    /// Panics in debug builds if the injected clock moves backwards.
     #[allow(clippy::type_complexity)]
-    fn run(mut self) -> (Result<C::R, RetryError<C::A, O>>, RetryStats) {
+    pub fn call_fallible_with_stats(
+        self,
+    ) -> (
+        Result<C::R, FallibleRetryError<C::A, O, Cl::Error>>,
+        RetryStats,
+    ) {
+        self.run_with_wait(|clock, delay, last| {
+            clock.try_wait(delay).map_err(|source| (source, last))
+        })
+    }
+}
+
+impl<F, C, S, W, Cl, O> Retry<Blocking, F, C, S, W, Cl>
+where
+    F: Operation<Blocking, Output = O>,
+    C: Decide<O>,
+    S: Stop,
+    W: Wait,
+    Cl: Clock,
+{
+    #[allow(clippy::type_complexity)]
+    fn run_with_wait<E>(
+        mut self,
+        mut wait: impl FnMut(&Cl, Duration, O) -> Result<(), (E, O)>,
+    ) -> (Result<C::R, FallibleRetryError<C::A, O, E>>, RetryStats) {
         let mut elapsed = Elapsed::start(&self.clock);
 
         let mut attempt: u32 = 1;
@@ -121,15 +190,26 @@ where
                 outcome,
                 &self.policy,
             ) {
-                Step::Done { result, stats } => return (result, stats),
+                Step::Done { result, stats } => {
+                    return (result.map_err(FallibleRetryError::Retry), stats);
+                }
                 Step::Continue {
                     delay,
                     total_wait: running,
+                    last,
                 } => {
-                    // The blocking sleep is the sync engine's half of the loop;
-                    // the async engine polls a sleep future instead.
-                    if !delay.is_zero() {
-                        self.clock.wait(delay);
+                    if delay.is_zero() {
+                        drop(last);
+                    } else if let Err((source, last)) = wait(&self.clock, delay, last) {
+                        return (
+                            Err(FallibleRetryError::WaitFailed { source, last }),
+                            RetryStats {
+                                attempts: attempt,
+                                total_elapsed: elapsed.read(&self.clock),
+                                total_wait,
+                                stop_reason: StopReason::WaitFailed,
+                            },
+                        );
                     }
                     total_wait = running;
                     previous_delay = Some(delay);

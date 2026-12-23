@@ -230,7 +230,9 @@ where
                         Step::Continue {
                             delay,
                             total_wait: running,
+                            last,
                         } => {
+                            drop(last);
                             *this.total_wait = running;
                             *this.previous_delay = Some(delay);
 

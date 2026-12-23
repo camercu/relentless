@@ -1,12 +1,8 @@
 //! The shared decision step for both retry engines.
 //!
-//! The sync ([`Retry::run`](crate::engine::Retry)) and async
-//! ([`AsyncRun::poll`](crate::engine::AsyncRun)) engines differ only in how they
-//! invoke the operation and how they sleep; the classify → stop → wait → exit
-//! semantics between "have an outcome" and "sleep or terminate" are identical.
-//! [`step`] is that shared middle, so the drift-prone core lives in one place
-//! and is exercised directly by the tests below and differentially by
-//! `tests/parity.rs`.
+//! Both drivers use [`step`] to classify each outcome, evaluate the stop and
+//! timeout conditions, and choose the delay. The drivers invoke the operation
+//! and perform any wait.
 
 use super::error::RetryError;
 use super::stats::{RetryStats, StopReason};
@@ -45,6 +41,8 @@ pub(crate) enum Step<R, A, O> {
     Continue {
         delay: Duration,
         total_wait: Duration,
+        /// The retry outcome retained for a possible wait failure.
+        last: O,
     },
 }
 
@@ -108,8 +106,7 @@ where
                 };
             }
 
-            // The wait strategy is consulted only now that a retry is certain,
-            // then clamped to the remaining timeout budget.
+            // Only a retry that passes both stop checks needs a delay.
             let next_delay = wait.next_wait(&state);
             let delay = match timeout {
                 Some(t) => next_delay.min(t.saturating_sub(post_elapsed)),
@@ -118,6 +115,7 @@ where
             Step::Continue {
                 delay,
                 total_wait: total_wait.saturating_add(delay),
+                last,
             }
         }
     }
@@ -228,9 +226,14 @@ mod tests {
             ),
         );
         match step {
-            Step::Continue { delay, total_wait } => {
+            Step::Continue {
+                delay,
+                total_wait,
+                last,
+            } => {
                 assert_eq!(delay, DELAY);
                 assert_eq!(total_wait, DELAY + DELAY);
+                assert_eq!(last, Err("again"));
             }
             Step::Done { .. } => panic!("expected Continue, got Done"),
         }
@@ -285,7 +288,9 @@ mod tests {
             ),
         );
         match step {
-            Step::Continue { delay, total_wait } => {
+            Step::Continue {
+                delay, total_wait, ..
+            } => {
                 assert_eq!(delay, Duration::from_millis(3));
                 assert_eq!(total_wait, Duration::from_millis(3));
             }

@@ -175,12 +175,13 @@
 //!
 //! For a message **before** waiting, wrap [`Wait`]. Its [`Wait::next_wait`]
 //! sees the proposed delay before timeout clamping. A scheduled retry may
-//! never start, for example if the caller drops an async run.
+//! never start if the blocking wait fails or the caller drops an async run.
 //!
 //! # Error handling
 //!
 //! The retry loop returns `Ok(R)` — the value the classifier accepted — on
-//! success. On failure it returns [`RetryError`], with two variants:
+//! success. On failure `.call()` and `.call_with_stats()` return a [`RetryError`]
+//! with one of two variants:
 //!
 //! - `Exhausted { last }` — the stop strategy fired (or the timeout elapsed)
 //!   while the classifier still wanted to retry. `last` is the final *whole*
@@ -189,6 +190,11 @@
 //!   unaccepted `Ok`, e.g. a job stuck at `Pending`).
 //! - `Aborted { last }` — the classifier rejected the outcome as fatal. On the
 //!   `.when` path `last` is the bare error `E`. `.until` never aborts.
+//!
+//! With a [`FallibleSyncClock`], [`Retry::call_fallible`] and
+//! [`Retry::call_fallible_with_stats`] wrap these errors in [`FallibleRetryError::Retry`].
+//! If the wait fails, [`FallibleRetryError::WaitFailed`] carries the clock error
+//! and the outcome the classifier chose to retry. No further attempt runs.
 //!
 //! On `RetryError<E, Result<T, E>>`, [`RetryError::last_error`] borrows the
 //! error and [`RetryError::into_last_error`] takes ownership. With the default
@@ -377,7 +383,7 @@ mod state;
 pub mod stop;
 pub mod wait;
 
-pub use clock::{AsyncClock, Clock, SyncClock};
+pub use clock::{AsyncClock, Clock, FallibleSyncClock, SyncClock};
 pub use decision::{
     ClosureClassifier, Decision, DefaultClassifier, Outcome, Until, Verdict, When, some_or_abort,
 };
@@ -389,7 +395,9 @@ pub use decision::{
 pub use decision::Decide;
 #[doc(hidden)]
 pub use decision::IntoDecision;
-pub use engine::{Retry, RetryError, RetryResult, RetryStats, StopReason, retry, retry_async};
+pub use engine::{
+    FallibleRetryError, Retry, RetryError, RetryResult, RetryStats, StopReason, retry, retry_async,
+};
 // The builder's type-state plumbing. You never write these to *use* the
 // crate — you pass closures and `.await` or `.call()` the result — but they
 // stand in the `where` bounds and return types of `Retry`, so

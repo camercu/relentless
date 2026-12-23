@@ -197,6 +197,12 @@ impl<C: relentless::clock::Clock + ?core::marker::Sized> relentless::clock::Cloc
 pub fn &C::now(&self) -> core::time::Duration
 impl<C: relentless::clock::Clock> relentless::clock::Clock for relentless::clock::Recording<C>
 pub fn relentless::clock::Recording<C>::now(&self) -> core::time::Duration
+pub trait relentless::clock::FallibleSyncClock: relentless::clock::Clock
+pub type relentless::clock::FallibleSyncClock::Error
+pub fn relentless::clock::FallibleSyncClock::try_wait(&self, dur: core::time::Duration) -> core::result::Result<(), Self::Error>
+impl<C: relentless::clock::FallibleSyncClock + ?core::marker::Sized> relentless::clock::FallibleSyncClock for &C
+pub type &C::Error = <C as relentless::clock::FallibleSyncClock>::Error
+pub fn &C::try_wait(&self, dur: core::time::Duration) -> core::result::Result<(), Self::Error>
 pub trait relentless::clock::SyncClock: relentless::clock::Clock
 pub fn relentless::clock::SyncClock::wait(&self, dur: core::time::Duration)
 impl relentless::clock::SyncClock for relentless::clock::SystemClock
@@ -853,6 +859,34 @@ impl<R, O> core::marker::Unpin for relentless::Decision<R, O> where R: core::mar
 impl<R, O> core::marker::UnsafeUnpin for relentless::Decision<R, O> where R: core::marker::UnsafeUnpin, O: core::marker::UnsafeUnpin
 impl<R, O> core::panic::unwind_safe::RefUnwindSafe for relentless::Decision<R, O> where R: core::panic::unwind_safe::RefUnwindSafe, O: core::panic::unwind_safe::RefUnwindSafe
 impl<R, O> core::panic::unwind_safe::UnwindSafe for relentless::Decision<R, O> where R: core::panic::unwind_safe::UnwindSafe, O: core::panic::unwind_safe::UnwindSafe
+#[non_exhaustive] pub enum relentless::FallibleRetryError<A, O, E>
+pub relentless::FallibleRetryError::Retry(relentless::RetryError<A, O>)
+pub relentless::FallibleRetryError::WaitFailed
+pub relentless::FallibleRetryError::WaitFailed::last: O
+pub relentless::FallibleRetryError::WaitFailed::source: E
+impl<A, O, E> relentless::FallibleRetryError<A, O, E>
+pub fn relentless::FallibleRetryError<A, O, E>::into_last(self) -> core::option::Option<O>
+pub fn relentless::FallibleRetryError<A, O, E>::last(&self) -> core::option::Option<&O>
+pub fn relentless::FallibleRetryError<A, O, E>::stop_reason(&self) -> relentless::StopReason
+impl<A, O, E: core::fmt::Display> core::fmt::Display for relentless::FallibleRetryError<A, O, E> where relentless::RetryError<A, O>: core::fmt::Display
+pub fn relentless::FallibleRetryError<A, O, E>::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<A, O, E> core::error::Error for relentless::FallibleRetryError<A, O, E> where A: core::fmt::Debug, O: core::fmt::Debug, relentless::RetryError<A, O>: core::error::Error + 'static, E: core::error::Error + 'static
+pub fn relentless::FallibleRetryError<A, O, E>::source(&self) -> core::option::Option<&(dyn core::error::Error + 'static)>
+impl<A, O, E> core::marker::StructuralPartialEq for relentless::FallibleRetryError<A, O, E>
+impl<A: core::clone::Clone, O: core::clone::Clone, E: core::clone::Clone> core::clone::Clone for relentless::FallibleRetryError<A, O, E>
+pub fn relentless::FallibleRetryError<A, O, E>::clone(&self) -> relentless::FallibleRetryError<A, O, E>
+impl<A: core::cmp::Eq, O: core::cmp::Eq, E: core::cmp::Eq> core::cmp::Eq for relentless::FallibleRetryError<A, O, E>
+impl<A: core::cmp::PartialEq, O: core::cmp::PartialEq, E: core::cmp::PartialEq> core::cmp::PartialEq for relentless::FallibleRetryError<A, O, E>
+pub fn relentless::FallibleRetryError<A, O, E>::eq(&self, other: &relentless::FallibleRetryError<A, O, E>) -> bool
+impl<A: core::fmt::Debug, O: core::fmt::Debug, E: core::fmt::Debug> core::fmt::Debug for relentless::FallibleRetryError<A, O, E>
+pub fn relentless::FallibleRetryError<A, O, E>::fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result
+impl<A, O, E> core::marker::Freeze for relentless::FallibleRetryError<A, O, E> where E: core::marker::Freeze, O: core::marker::Freeze, A: core::marker::Freeze
+impl<A, O, E> core::marker::Send for relentless::FallibleRetryError<A, O, E> where E: core::marker::Send, O: core::marker::Send, A: core::marker::Send
+impl<A, O, E> core::marker::Sync for relentless::FallibleRetryError<A, O, E> where E: core::marker::Sync, O: core::marker::Sync, A: core::marker::Sync
+impl<A, O, E> core::marker::Unpin for relentless::FallibleRetryError<A, O, E> where E: core::marker::Unpin, O: core::marker::Unpin, A: core::marker::Unpin
+impl<A, O, E> core::marker::UnsafeUnpin for relentless::FallibleRetryError<A, O, E> where E: core::marker::UnsafeUnpin, O: core::marker::UnsafeUnpin, A: core::marker::UnsafeUnpin
+impl<A, O, E> core::panic::unwind_safe::RefUnwindSafe for relentless::FallibleRetryError<A, O, E> where E: core::panic::unwind_safe::RefUnwindSafe, O: core::panic::unwind_safe::RefUnwindSafe, A: core::panic::unwind_safe::RefUnwindSafe
+impl<A, O, E> core::panic::unwind_safe::UnwindSafe for relentless::FallibleRetryError<A, O, E> where E: core::panic::unwind_safe::UnwindSafe, O: core::panic::unwind_safe::UnwindSafe, A: core::panic::unwind_safe::UnwindSafe
 #[non_exhaustive] pub enum relentless::RetryError<A, O>
 pub relentless::RetryError::Aborted
 pub relentless::RetryError::Aborted::last: A
@@ -894,6 +928,7 @@ impl<A, O> core::panic::unwind_safe::UnwindSafe for relentless::RetryError<A, O>
 pub relentless::StopReason::Aborted
 pub relentless::StopReason::Exhausted
 pub relentless::StopReason::Returned
+pub relentless::StopReason::WaitFailed
 impl core::clone::Clone for relentless::StopReason
 pub fn relentless::StopReason::clone(&self) -> relentless::StopReason
 impl core::cmp::Eq for relentless::StopReason
@@ -1006,6 +1041,9 @@ pub struct relentless::Retry<M, F, C, S, W, Cl>
 impl<F, C, S, W, Cl, O> relentless::Retry<relentless::Async, F, C, S, W, Cl> where F: relentless::Operation<relentless::Async, Output = O>, C: relentless::Decide<O>, S: relentless::stop::Stop, W: relentless::wait::Wait, Cl: relentless::clock::AsyncClock
 pub fn relentless::Retry<relentless::Async, F, C, S, W, Cl>::call(self) -> relentless::DropStats<relentless::AsyncRun<F, C, S, W, Cl>>
 pub fn relentless::Retry<relentless::Async, F, C, S, W, Cl>::call_with_stats(self) -> relentless::AsyncRun<F, C, S, W, Cl>
+impl<F, C, S, W, Cl, O> relentless::Retry<relentless::Blocking, F, C, S, W, Cl> where F: relentless::Operation<relentless::Blocking, Output = O>, C: relentless::Decide<O>, S: relentless::stop::Stop, W: relentless::wait::Wait, Cl: relentless::clock::FallibleSyncClock
+pub fn relentless::Retry<relentless::Blocking, F, C, S, W, Cl>::call_fallible(self) -> core::result::Result<<C as relentless::Decide>::R, relentless::FallibleRetryError<<C as relentless::Decide>::A, O, <Cl as relentless::clock::FallibleSyncClock>::Error>>
+pub fn relentless::Retry<relentless::Blocking, F, C, S, W, Cl>::call_fallible_with_stats(self) -> (core::result::Result<<C as relentless::Decide>::R, relentless::FallibleRetryError<<C as relentless::Decide>::A, O, <Cl as relentless::clock::FallibleSyncClock>::Error>>, relentless::RetryStats)
 impl<F, C, S, W, Cl, O> relentless::Retry<relentless::Blocking, F, C, S, W, Cl> where F: relentless::Operation<relentless::Blocking, Output = O>, C: relentless::Decide<O>, S: relentless::stop::Stop, W: relentless::wait::Wait, Cl: relentless::clock::SyncClock
 pub fn relentless::Retry<relentless::Blocking, F, C, S, W, Cl>::call(self) -> core::result::Result<<C as relentless::Decide>::R, relentless::RetryError<<C as relentless::Decide>::A, O>>
 pub fn relentless::Retry<relentless::Blocking, F, C, S, W, Cl>::call_with_stats(self) -> (core::result::Result<<C as relentless::Decide>::R, relentless::RetryError<<C as relentless::Decide>::A, O>>, relentless::RetryStats)
@@ -1211,6 +1249,12 @@ impl<T, E, F> relentless::Decide<core::result::Result<T, E>> for relentless::Whe
 pub type relentless::When<F>::A = E
 pub type relentless::When<F>::R = T
 pub fn relentless::When<F>::decide(&self, outcome: core::result::Result<T, E>) -> relentless::Verdict<T, E, core::result::Result<T, E>>
+pub trait relentless::FallibleSyncClock: relentless::clock::Clock
+pub type relentless::FallibleSyncClock::Error
+pub fn relentless::FallibleSyncClock::try_wait(&self, dur: core::time::Duration) -> core::result::Result<(), Self::Error>
+impl<C: relentless::clock::FallibleSyncClock + ?core::marker::Sized> relentless::clock::FallibleSyncClock for &C
+pub type &C::Error = <C as relentless::clock::FallibleSyncClock>::Error
+pub fn &C::try_wait(&self, dur: core::time::Duration) -> core::result::Result<(), Self::Error>
 pub trait relentless::IntoDecision<O>: relentless::decision::sealed::Sealed
 pub type relentless::IntoDecision::A
 pub type relentless::IntoDecision::R

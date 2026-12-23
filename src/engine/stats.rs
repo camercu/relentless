@@ -4,21 +4,22 @@ use core::time::Duration;
 
 /// Aggregate statistics for a completed retry execution.
 ///
-/// Returned alongside the result by `.call_with_stats()`.
+/// Returned alongside the result by `.call_with_stats()` or `.call_fallible_with_stats()`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RetryStats {
     /// The total number of attempts executed.
     pub attempts: u32,
-    /// Total wall-clock elapsed time, read from the injected clock.
+    /// Elapsed time sampled after the last operation, before classification,
+    /// or after a failed blocking wait.
     pub total_elapsed: Duration,
-    /// Cumulative duration requested from the wait strategy (after timeout
-    /// clamping).
+    /// Cumulative requested wait duration after timeout clamping. A failed
+    /// blocking wait is excluded, but its time appears in `total_elapsed`.
     pub total_wait: Duration,
     /// The reason the retry loop terminated.
     pub stop_reason: StopReason,
 }
 
-/// Why the retry loop terminated. Mirrors the three terminal verdicts.
+/// Why the retry loop terminated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum StopReason {
@@ -30,6 +31,8 @@ pub enum StopReason {
     /// The stop strategy fired while the classifier still wanted to retry — the
     /// loop returned [`RetryError::Exhausted`](crate::engine::RetryError::Exhausted).
     Exhausted,
+    /// A fallible blocking clock failed during a wait.
+    WaitFailed,
 }
 
 impl core::fmt::Display for StopReason {
@@ -38,6 +41,7 @@ impl core::fmt::Display for StopReason {
             StopReason::Returned => f.write_str("returned"),
             StopReason::Aborted => f.write_str("aborted"),
             StopReason::Exhausted => f.write_str("retries exhausted"),
+            StopReason::WaitFailed => f.write_str("retry wait failed"),
         }
     }
 }

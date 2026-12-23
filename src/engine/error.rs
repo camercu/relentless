@@ -10,7 +10,8 @@ use core::ops::ControlFlow;
 /// - `Aborted` — the classifier chose [`Verdict::Abort`](crate::decision::Verdict);
 ///   `last` is the projected abort payload.
 /// - `Exhausted` — the stop strategy fired (or the timeout elapsed) while the
-///   classifier still wanted to retry; `last` is the final whole outcome.
+///   classifier still wanted to retry. `last` is the outcome returned in
+///   `Verdict::Retry`, which a custom classifier can transform.
 ///
 /// # Type parameters
 ///
@@ -37,7 +38,7 @@ pub enum RetryError<A, O> {
     },
     /// The stop strategy fired while the classifier still wanted to retry.
     Exhausted {
-        /// The final whole outcome seen before giving up.
+        /// The outcome the classifier returned in `Verdict::Retry`.
         last: O,
     },
 }
@@ -45,6 +46,78 @@ pub enum RetryError<A, O> {
 /// Convenience alias for the common `Result` outcome shape:
 /// `Result<T, RetryError<E, Result<T, E>>>`.
 pub type RetryResult<T, E> = Result<T, RetryError<E, Result<T, E>>>;
+
+/// An error returned by a retry run with a fallible blocking clock.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FallibleRetryError<A, O, E> {
+    /// The classifier aborted or the retry policy was exhausted.
+    Retry(RetryError<A, O>),
+    /// The clock failed while waiting for another attempt.
+    WaitFailed {
+        /// The error returned by the clock.
+        source: E,
+        /// The outcome the classifier returned in `Verdict::Retry`.
+        last: O,
+    },
+}
+
+impl<A, O, E> FallibleRetryError<A, O, E> {
+    /// Returns why the run stopped.
+    #[must_use]
+    pub fn stop_reason(&self) -> StopReason {
+        match self {
+            Self::Retry(error) => error.stop_reason(),
+            Self::WaitFailed { .. } => StopReason::WaitFailed,
+        }
+    }
+
+    /// Returns the retry outcome, or `None` on abort.
+    #[must_use]
+    pub fn last(&self) -> Option<&O> {
+        match self {
+            Self::Retry(error) => error.last(),
+            Self::WaitFailed { last, .. } => Some(last),
+        }
+    }
+
+    /// Consumes the error and returns the retry outcome, or `None` on abort.
+    #[must_use]
+    pub fn into_last(self) -> Option<O> {
+        match self {
+            Self::Retry(error) => error.into_last(),
+            Self::WaitFailed { last, .. } => Some(last),
+        }
+    }
+}
+
+impl<A, O, E: fmt::Display> fmt::Display for FallibleRetryError<A, O, E>
+where
+    RetryError<A, O>: fmt::Display,
+{
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Retry(error) => error.fmt(f),
+            Self::WaitFailed { source, .. } => write!(f, "retry wait failed: {source}"),
+        }
+    }
+}
+
+#[cfg(feature = "std")]
+impl<A, O, E> std::error::Error for FallibleRetryError<A, O, E>
+where
+    A: fmt::Debug,
+    O: fmt::Debug,
+    RetryError<A, O>: std::error::Error + 'static,
+    E: std::error::Error + 'static,
+{
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Retry(error) => Some(error),
+            Self::WaitFailed { source, .. } => Some(source),
+        }
+    }
+}
 
 impl<A, O> RetryError<A, O> {
     /// Returns the [`StopReason`] that terminated the loop.

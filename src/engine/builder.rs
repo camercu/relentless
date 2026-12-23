@@ -73,8 +73,9 @@ impl<M, F, C, S, W, Cl> Retry<M, F, C, S, W, Cl> {
 
     /// Sets the clock that supplies elapsed time and performs waits.
     ///
-    /// A blocking retry needs a [`SyncClock`](crate::SyncClock); an async one
-    /// needs an [`AsyncClock`](crate::AsyncClock). The last call wins.
+    /// Blocking calls require [`SyncClock`](crate::SyncClock) for `.call()` or
+    /// [`FallibleSyncClock`](crate::FallibleSyncClock) for `.call_fallible()`.
+    /// Async calls require [`AsyncClock`](crate::AsyncClock). The last call wins.
     #[must_use]
     pub fn clock<NewClock>(self, clock: NewClock) -> Retry<M, F, C, S, W, NewClock> {
         Retry::from_parts(self.op, self.policy, clock)

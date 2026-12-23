@@ -20,7 +20,7 @@ mod sync_engine;
 
 pub use async_engine::{AsyncRun, DropStats, retry_async};
 pub use builder::Retry;
-pub use error::{RetryError, RetryResult};
+pub use error::{FallibleRetryError, RetryError, RetryResult};
 pub use op::{Async, Attempt, Blocking, Operation};
 pub use stats::{RetryStats, StopReason};
 pub use sync_engine::retry;

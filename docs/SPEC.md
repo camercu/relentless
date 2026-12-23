@@ -404,15 +404,20 @@ pub trait SyncClock: Clock {
     fn wait(&self, dur: Duration);
 }
 
+pub trait FallibleSyncClock: Clock {
+    type Error;
+    fn try_wait(&self, dur: Duration) -> Result<(), Self::Error>;
+}
+
 pub trait AsyncClock: Clock {
     type Wait: Future<Output = ()>;
     fn wait_async(&self, dur: Duration) -> Self::Wait;
 }
 ```
 
-**3.5.1** The sync engine bounds its clock by `SyncClock`; the async engine by
-`AsyncClock`. A clock that implements only the other capability is rejected at
-compile time — a sync-only clock can never silently no-op an async wait.
+**3.5.1** `call` and `call_with_stats` on blocking builders require
+`SyncClock`. The fallible blocking methods require `FallibleSyncClock`.
+Async methods require `AsyncClock`. Each capability is checked at compile time.
 
 **3.5.2** `SyncClock` and `AsyncClock` are siblings, not a supertrait chain: an
 async-only runtime clock is not forced to carry a blocking wait, and vice
@@ -427,7 +432,7 @@ implementations; it is a per-impl contract (structural for the shipped
 real clocks). The engines defend against a broken `now()` anyway — see
 **11.1.1.1**.
 
-**3.5.4** All three traits are blanket-implemented for `&C` where `C`
+**3.5.4** All clock traits are blanket-implemented for `&C` where `C`
 implements them, so a caller can inject `&clock` and keep the handle for
 assertions. Additionally, `&VirtualClock` implements `AsyncClock` directly
 (its wait future borrows the clock; the owned `VirtualClock` implements only
@@ -437,6 +442,10 @@ the sync capability, so the direct impl does not overlap the blanket).
 effect when the future is polled, not when it is created: the engine may build
 a wait future and drop it unpolled (cancellation), and an unpolled wait must
 not advance time.
+
+**3.5.6** A fallible clock reports time spent in a wait through `now()`,
+including any time spent before a failure. The driver calls `try_wait`
+only for nonzero delays.
 
 ### 3.6 State types
 
@@ -512,8 +521,10 @@ The classifier decides each outcome's fate (§3.4). A `Return` verdict yields
 `Ok(R)` directly; the two failure modes are `RetryError`. **4.1.1** An `Abort`
 verdict yields `RetryError::Aborted { last: A }` (on the `.when`/`.until` path,
 `A` is the bare error `E`). **4.1.2** A `Retry` verdict that the stop strategy
-(or timeout) cuts short yields `RetryError::Exhausted { last: O }` (the whole
-final outcome).
+(or timeout) cuts short yields `RetryError::Exhausted { last: O }`.
+Here `o` is the value the classifier returns in `Retry(o)`. A custom
+classifier can transform the operation outcome. Both exhaustion and a
+failed blocking wait (§6.4.6) retain that value.
 
 ```rust
 #[non_exhaustive]
@@ -569,7 +580,7 @@ and an exhausted outcome carries no error.
 
 ### 4.2 StopReason
 
-The three stop reasons mirror the three terminal verdicts (§3.4.1).
+Stop reasons include classification, exhaustion, and blocking wait failure.
 
 ```rust
 #[non_exhaustive]
@@ -581,6 +592,8 @@ pub enum StopReason {
     /// The stop strategy fired while the classifier still wanted to retry —
     /// the loop returned `RetryError::Exhausted`.
     Exhausted,
+    /// A fallible blocking clock failed during a wait.
+    WaitFailed,
 }
 ```
 
@@ -589,19 +602,13 @@ pub enum StopReason {
 **4.2.2** `Exhausted` when the stop strategy (or timeout) fired while the
 classifier still wanted to retry.
 
-**4.2.3** `StopReason` implements `Display` with lowercase labels: `"returned"`,
-`"aborted"`, `"retries exhausted"`.
+**4.2.3** `StopReason` implements `Display` with lowercase labels
+`"returned"`, `"aborted"`, `"retries exhausted"`, and `"retry wait failed"`.
 
 **4.2.4** `StopReason` is `#[non_exhaustive]`; downstream matches must include a
 wildcard arm.
 
-Mapping from the terminal verdict to `RetryError` and `StopReason`:
-
-|Terminal verdict           |`RetryError` variant   |`StopReason`|
-|---------------------------|-----------------------|------------|
-|`Return(r)`                |(not an error)         |`Returned`  |
-|`Abort(a)`                 |`Aborted { last: a }`  |`Aborted`   |
-|`Retry` cut short by stop  |`Exhausted { last: o }`|`Exhausted` |
+See §7.1 for all exits, including a failed blocking wait.
 
 ### 4.3 RetryStats
 
@@ -609,13 +616,9 @@ Mapping from the terminal verdict to `RetryError` and `StopReason`:
 pub struct RetryStats {
     /// Completed attempts. Always >= 1.
     pub attempts: u32,
-    /// Wall-clock time from retry execution start until terminal exit,
-    /// read from the injected clock.
+    /// Elapsed time sampled after the last operation or a failed wait.
     pub total_elapsed: Duration,
-    /// Sum of delays for retries that reached the sleep phase (step 9
-    /// onward). This is requested wait budget, not measured sleep time.
-    /// Includes zero-duration delays (which skip actual sleep). Excludes
-    /// delays computed but preempted by stop at steps 6–7.
+    /// Sum of requested delays after clamping for completed waits.
     pub total_wait: Duration,
     /// Why the retry loop terminated.
     pub stop_reason: StopReason,
@@ -627,9 +630,15 @@ pub struct RetryStats {
 **4.3.2** `total_elapsed` is always present: the injected clock is mandatory,
 so elapsed tracking cannot be absent.
 
-**4.3.3** `total_wait` is the sum of delays that reached the sleep phase (step 9 onward); excludes delays preempted by stop at steps 6–7; includes zero-duration delays.
+**4.3.3** `total_wait` sums the requested delays of completed waits after
+timeout clamping. Zero delays contribute zero. The clock measures elapsed
+time separately, after each operation before classification and again if
+a blocking wait fails.
 
 **4.3.4** `stop_reason` matches the termination reason.
+
+**4.3.5** A failed blocking wait does not increment `attempts` or
+`total_wait`. `total_elapsed` includes any time spent in the failed wait.
 
 ## 5. Policy model
 
@@ -730,11 +739,11 @@ references. The operation receives `RetryState` by value on each invocation.
 
 `Retry<M, F, C, S, W, Cl>` is the single builder type for every entry path and
 both modes. The mode marker `M` (`Blocking` or `Async`) is fixed by the entry
-point and selects which `.call()` exists. The policy path starts from borrowed
-strategies, and the free-function path owns them. Every builder exposes the
-full surface — strategy overrides
-(`.stop`/`.wait`/`.when`/`.until`/`.decide`), `.clock`, `.timeout`,
-`.call`, and `.call_with_stats`. A strategy override on a policy-borrowed builder
+point. The policy path starts from borrowed strategies, and the free-function
+path owns them. Every builder exposes strategy overrides
+(`.stop`/`.wait`/`.when`/`.until`/`.decide`), `.clock` and `.timeout`.
+The mode and clock capabilities determine which terminal methods are
+available (§6.4–6.5). A strategy override on a policy-borrowed builder
 replaces the borrowed slot for that call only, leaving the policy unchanged.
 
 Because `Stop`, `Wait`, `Decide`, and the clocks all use `&self`, multiple
@@ -795,9 +804,9 @@ the borrowed slot with an owned value for that call only.
 #### Timing
 
 - **6.3.2** `.clock(c)` — injects the clock that supplies both elapsed time
-  and the inter-attempt wait; bound `impl SyncClock` on sync builders and
-  `impl AsyncClock` on async builders. Setting it again replaces the earlier
-  clock: the last call wins. Always available, including `no_std` without
+  and the inter-attempt wait. Terminal methods require `SyncClock`,
+  `FallibleSyncClock` or `AsyncClock` according to §3.5.1. The last
+  call to `.clock` wins. Always available, including `no_std` without
   `alloc`.
 - **6.3.3** (retired — the boxed-closure elapsed clock was superseded by
   `.clock(...)`; number retained as a tombstone so later numbering is stable)
@@ -808,7 +817,7 @@ See Elapsed time and Timeout for detailed semantics.
 
 ### 6.4 Sync execution
 
-**6.4.1** Calling `.clock(...)` on sync builders is:
+**6.4.1** For `.call()` and `.call_with_stats()` on sync builders, `.clock(...)` is:
 
 - optional with `std` (defaults to `clock::SystemClock`: a process-global
   monotonic `Instant` anchor for `now()`, `std::thread::sleep` for the wait)
@@ -843,14 +852,26 @@ loop:
     5.  Evaluate the stop strategy; a configured timeout whose deadline the
         elapsed time has met or exceeded also counts as a stop. (See Timeout.)
         If it fires: return Err(Exhausted { last: o }).
-    6.  Compute the next wait via Wait::next_wait — only now that a retry is
-        certain (never on the terminal attempt).
+    6.  Compute the proposed delay via Wait::next_wait.
     7.  If a timeout is configured, clamp delay to max(0, timeout - elapsed).
     8.  If delay > zero, wait for it via the clock; if it is zero, skip the
-        clock (and, on the async path, yield cooperatively) per 3.2.8. Feed
-        the applied delay forward as the next attempt's `previous_delay`.
+        clock (and, on the async path, yield cooperatively) per 3.2.8.
+        On wait failure, terminate per 6.4.6. Otherwise pass the applied
+        delay to the next attempt as `previous_delay`.
     9.  attempt += 1, continue to step 2.
 ```
+
+**6.4.5** A blocking builder with a `FallibleSyncClock` exposes
+`call_fallible` and `call_fallible_with_stats`. They consume the builder and
+use the same classification, stop, and delay rules as the blocking loop.
+They wrap abort and exhaustion in `FallibleRetryError::Retry`.
+
+**6.4.6** If `try_wait` fails, the driver returns
+`FallibleRetryError::WaitFailed { source, last }`, with the typed clock
+error and the outcome returned by the classifier in `Retry(o)`. The driver
+keeps this outcome and any resources it owns alive during `try_wait`.
+After a failed wait the operation never runs again. Statistics report
+`StopReason::WaitFailed`.
 
 ### 6.5 Async execution
 
@@ -890,10 +911,12 @@ Statistics are accessed via:
 
 - `.call_with_stats()` (sync) or `.call_with_stats().await` (async): returns
   the result paired with `RetryStats`
+- `.call_fallible_with_stats()` pairs the fallible blocking result with
+  `RetryStats`, including on wait failure.
 
 ## 7. Termination semantics
 
-Retry termination is defined by the classifier's verdict and the stop strategy.
+The classifier, stop strategy, timeout or a failed blocking wait can end a run.
 
 ### 7.1 Termination table
 
@@ -901,15 +924,19 @@ Retry termination is defined by the classifier's verdict and the stop strategy.
 |--------------------------|-----------------------------|------------|
 |Classifier returns `Return`|`Ok(r)`                     |`Returned`  |
 |Classifier returns `Abort`|`Err(RetryError::Aborted)`   |`Aborted`   |
-|`Retry` cut short by stop |`Err(RetryError::Exhausted)` |`Exhausted` |
+|`Retry` cut short by stop or timeout |`Err(RetryError::Exhausted)` |`Exhausted` |
+|Blocking wait fails |`Err(FallibleRetryError::WaitFailed)` |`WaitFailed` |
+
+Fallible blocking calls wrap either `RetryError` in `FallibleRetryError::Retry`.
 
 ### 7.2 Additional guarantees
 
 - **7.2.1**, **7.2.2** (retired with the after-attempt hook; numbers retained
   as tombstones so later numbering is stable)
 - **7.2.3** classification always happens before stop evaluation
-- **7.2.4** the wait strategy is consulted only once a retry is certain (after the
-  stop check passes), never on the terminal attempt
+- **7.2.4** the driver consults the wait strategy only for a `Retry`
+  verdict that passes the stop and timeout checks. The wait can still
+  fail or the caller can cancel the async run.
 - **7.2.5** `Exhausted` carries `last: O` — on the `Result` path callers match on
   the inner `Result` to distinguish exhausted-error from unmet-condition cases
 - `RetryResult<T, E>` is `Result<T, RetryError<E, Result<T, E>>>`
@@ -927,7 +954,7 @@ Retry termination is defined by the classifier's verdict and the stop strategy.
 - On exit the caller receives the result and can request statistics (§6.6).
 - Before a wait a `Wait` wrapper sees the proposed delay before timeout
   clamping (§11.4). A retry may be scheduled without another attempt
-  starting, for example if the caller drops the async future.
+  starting if a blocking wait fails or the caller drops the async future.
 
 **8.2**–**8.8** (retired with the hooks; numbers retained as tombstones so
 later numbering is stable)
@@ -1024,7 +1051,7 @@ is `Sync`, so on that path those three must be `Sync`.
 
 **10.2** Async execution types are `!Send` otherwise. The crate never adds
 unconditional `Send` bounds on public trait definitions (`Stop`, `Wait`,
-`Clock`, `SyncClock`, `AsyncClock`). Concrete execution types
+`Clock`, `SyncClock`, `FallibleSyncClock`, `AsyncClock`). Concrete execution types
 derive `Send`/`Sync` from their components via standard auto-trait rules.
 
 Sync execution types are `Send` when their components are `Send`. No `Sync`
@@ -1287,7 +1314,7 @@ The following items are part of the supported surface for new code.
 Types:
 
 - `RetryPolicy`
-- `RetryError`, `RetryResult`
+- `RetryError`, `FallibleRetryError`, `RetryResult`
 - `RetryStats`, `StopReason`
 - `RetryState`
 - `Retry` (the builder, both modes), `AsyncRun`,
@@ -1304,7 +1331,7 @@ Traits:
   `.full_jitter()`, `.equal_jitter()` as provided methods)
 - `Outcome` (user-implementable for owned outcome types); `Decide`,
   `IntoDecision` (sealed engine-facing classifier traits, named only in bounds)
-- `Clock`, `SyncClock`, `AsyncClock` (re-exported from `clock`)
+- `Clock`, `SyncClock`, `FallibleSyncClock`, `AsyncClock` (re-exported from `clock`)
 - `Operation<M>` (sealed; implemented by closures, named
   only in bounds as `Operation<Blocking, Output = O>` or
   `Operation<Async, Output = O>`); `Attempt<M>` (sealed, hidden, the item
@@ -1334,7 +1361,7 @@ Free functions:
 
 `clock` module:
 
-- traits: `Clock`, `SyncClock`, `AsyncClock`
+- traits: `Clock`, `SyncClock`, `FallibleSyncClock`, `AsyncClock`
 - types: `SystemClock`, `VirtualClock`, `VirtualWait`
 - `alloc`-gated types: `Recording`, `RecordingWait` (see 12.5)
 - feature-gated adapter types: `TokioClock`, `EmbassyClock`, `GlooClock`,
@@ -1365,6 +1392,7 @@ Composite types derive traits conditionally on their type parameters.
 |`RetryStats`           |yes    |yes   |yes        |yes |—     |—        |—         |
 |`StopReason`           |yes    |yes   |yes        |yes |yes   |—        |yes       |
 |`RetryError<A,O>`      |A,O    |—     |A,O        |A,O |—     |—        |†         |
+|`FallibleRetryError<A,O,E>`|A,O,E|—|A,O,E|A,O,E|—|—|‡|
 |All stop strategy types|yes    |yes   |yes        |yes |—     |—        |—         |
 |All wait strategy types|yes    |yes   |yes        |*   |—     |—        |—         |
 |Combinator types (A,B) |A,B    |—     |—          |—   |—     |—        |—         |
@@ -1384,6 +1412,11 @@ shapes `RetryError<Infallible, Option<T>>` and
 `Error` when `std` is active and the outcome's payloads are `Debug`).
 `last`/`into_last`/`stop_reason` are outcome-agnostic and available for every
 shape.
+
+‡ `FallibleRetryError<A, O, E>` implements `Display` when `RetryError<A, O>`
+and `E` do. With `std` it implements `Error` when both implement `Error + 'static`
+and `A` and `O` implement `Debug`. The source is the wrapped retry error or
+the clock error. `last` and `into_last` return `None` only for aborts.
 
 `RetryStats` and `StopReason` do not implement `Default` because there is no
 meaningful default `StopReason`.
@@ -1413,8 +1446,8 @@ enforced by `clippy::missing_panics_doc` (the crate runs clippy pedantic under
 public function, so 15.2, 15.3 and 15.4 are all maintained by hand — verified by
 deleting each section and confirming the lint stays silent. Their sections live
 on `RetryState::for_attempt` (15.3); on the async `Retry::call`,
-`Retry::call_with_stats` and `AsyncRun` (15.2); and on all four terminal
-methods (blocking and async `call`, `call_with_stats`) and `AsyncRun` (15.4).
+`Retry::call_with_stats` and `AsyncRun` (15.2); and on all terminal
+methods (including fallible blocking calls) and `AsyncRun` (15.4).
 
 ## 16. Compatibility guarantees
 
@@ -1445,6 +1478,7 @@ appear in test comments as traceability anchors (e.g., `/// 3.1.4`).
 | `tests/clock.rs`, `tests/clock_adapters.rs` | §3.5, §12.1, §12.4 |
 | `tests/state.rs` | §3.6 |
 | `tests/error.rs` | §4.1, §4.2 |
+| `tests/fallible_wait.rs` | §3.5, §4, §6.4, §7 |
 | `tests/stats.rs` | §4.3, §7 |
 | `tests/policy.rs` | §5, §6.1–6.5, §11 |
 | `tests/builder.rs` | §6.1–6.3, §6.6 |
@@ -1465,10 +1499,9 @@ random samples per test. The seed is read from `RELENTLESS_PROPTEST_SEED` at
 runtime; if absent, a random seed is generated and printed on failure for
 reproduction.
 
-**Compile-fail guarantees.** Typestate constraints (no strategy overrides on
-policy-borrowing builders, sync `.call()` unavailable without a clock in
-`no_std`, async `.call()` unavailable without a clock anywhere) are verified
-via `compile_fail` doctests in the source files rather than integration tests.
+**Compile-fail guarantees.** Source doctests check invalid constant attempt
+limits, sealed traits and the clock requirement for async execution.
+Policy-borrowing builders support per-call strategy overrides (§6.3.1).
 
 **no_std coverage.** `tests/async_no_alloc.rs` verifies that async retry
 compiles and runs without `std` or `alloc`. The §2 support matrix is the

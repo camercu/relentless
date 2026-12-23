@@ -11,6 +11,7 @@
 //!
 //! - [`Clock`] — the read seam: `now()`.
 //! - [`SyncClock`] — adds the blocking wait used by the sync engine.
+//! - [`FallibleSyncClock`] — adds a blocking wait that can return an error.
 //! - [`AsyncClock`] — adds the future-producing wait used by the async engine.
 //!
 //! A sync-only clock (e.g. [`SystemClock`]) does not implement [`AsyncClock`],
@@ -146,6 +147,55 @@ pub trait SyncClock: Clock {
     fn wait(&self, dur: Duration);
 }
 
+/// A blocking clock whose wait can fail.
+///
+/// Use with [`Retry::call_fallible`](crate::Retry::call_fallible). Its time
+/// reading reflects any partial wait even when the wait fails.
+///
+/// ```
+/// use core::time::Duration;
+/// use relentless::{Clock, FallibleRetryError, FallibleSyncClock, retry};
+///
+/// #[derive(Debug, PartialEq, Eq)]
+/// struct Disconnected;
+///
+/// struct DisconnectedPort;
+///
+/// impl Clock for DisconnectedPort {
+///     fn now(&self) -> Duration {
+///         Duration::ZERO
+///     }
+/// }
+///
+/// impl FallibleSyncClock for DisconnectedPort {
+///     type Error = Disconnected;
+///
+///     fn try_wait(&self, _: Duration) -> Result<(), Self::Error> {
+///         Err(Disconnected)
+///     }
+/// }
+///
+/// let result = retry(|_| Err::<(), _>("busy"))
+///     .clock(DisconnectedPort)
+///     .call_fallible();
+/// assert_eq!(result, Err(FallibleRetryError::WaitFailed {
+///     source: Disconnected,
+///     last: Err("busy"),
+/// }));
+/// ```
+pub trait FallibleSyncClock: Clock {
+    /// The error returned by the underlying wait.
+    type Error;
+
+    /// Waits for a nonzero duration. On success, [`now()`](Clock::now)
+    /// reflects the wait, subject to the clock's timer ceiling.
+    ///
+    /// # Errors
+    /// Returns the underlying wait failure. The retry driver then stops
+    /// before calling the operation again.
+    fn try_wait(&self, dur: Duration) -> Result<(), Self::Error>;
+}
+
 /// Adds the future-producing wait used by the asynchronous retry engine.
 ///
 /// A sibling of [`SyncClock`]: an async-only clock (e.g. a runtime timer) is
@@ -186,6 +236,14 @@ impl<C: Clock + ?Sized> Clock for &C {
 impl<C: SyncClock + ?Sized> SyncClock for &C {
     fn wait(&self, dur: Duration) {
         (**self).wait(dur);
+    }
+}
+
+impl<C: FallibleSyncClock + ?Sized> FallibleSyncClock for &C {
+    type Error = C::Error;
+
+    fn try_wait(&self, dur: Duration) -> Result<(), Self::Error> {
+        (**self).try_wait(dur)
     }
 }
 
