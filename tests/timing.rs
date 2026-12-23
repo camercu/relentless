@@ -16,7 +16,7 @@ const OPERATION_RUNTIME: Duration = Duration::from_millis(5);
 const ELAPSED_DEADLINE: Duration = Duration::from_millis(1);
 
 #[test]
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "tests run natively, where the OS clock exists"
 )]

@@ -75,7 +75,6 @@ where
     /// It also panics, in debug builds only, if the injected
     /// [`Clock`](crate::clock::Clock) reports an elapsed reading below one it
     /// already reported — see the blocking `call`.
-    #[allow(clippy::type_complexity)]
     pub fn call(self) -> DropStats<AsyncRun<F, C, S, W, Cl>> {
         DropStats {
             inner: self.into_run(),
@@ -187,7 +186,6 @@ where
 {
     type Output = (Result<C::R, RetryError<C::A, O>>, RetryStats);
 
-    #[allow(clippy::type_complexity)]
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
         let mut this = self.project();
 

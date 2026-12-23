@@ -219,7 +219,6 @@ impl<S, W, C> RetryPolicy<S, W, C> {
     /// becomes the outcome and is never awaited: the default classifier
     /// rejects it at compile time, and a `.decide` classifier sees an unrun
     /// future.
-    #[allow(clippy::type_complexity)]
     pub fn retry<F, O>(&self, op: F) -> Retry<Blocking, F, &C, &S, &W, SystemClock>
     where
         F: FnMut(RetryState) -> O,
@@ -228,7 +227,6 @@ impl<S, W, C> RetryPolicy<S, W, C> {
     }
 
     /// Creates an asynchronous retry for `op`, borrowing this policy's parts.
-    #[allow(clippy::type_complexity)]
     pub fn retry_async<F, Fut, O>(&self, op: F) -> Retry<Async, F, &C, &S, &W, SystemClock>
     where
         F: FnMut(RetryState) -> Fut,

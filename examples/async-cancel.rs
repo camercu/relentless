@@ -19,7 +19,7 @@
 //! Run: `cargo run --example async-cancel --features tokio-clock`
 // The crate lints OS-clock calls so its own code stays wasm-safe; this native
 // example uses them freely.
-#![allow(clippy::disallowed_methods)]
+#![expect(clippy::disallowed_methods, reason = "native example")]
 
 use core::time::Duration;
 use relentless::clock::TokioClock;

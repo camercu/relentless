@@ -17,7 +17,10 @@ use core::time::Duration;
 /// `GlooClock` (feature `gloo-timers-clock`).
 #[derive(Debug, Clone, Copy)]
 pub struct FuturesTimerClock {
-    #[cfg_attr(not(os_clock), allow(dead_code))]
+    #[cfg_attr(
+        not(os_clock),
+        expect(dead_code, reason = "only OS-clock code reads the origin")
+    )]
     origin: std::time::Instant,
 }
 
@@ -27,7 +30,7 @@ impl FuturesTimerClock {
     #[must_use]
     #[cfg_attr(
         os_clock,
-        allow(clippy::disallowed_methods, reason = "gated on cfg(os_clock)")
+        expect(clippy::disallowed_methods, reason = "gated on cfg(os_clock)")
     )]
     pub fn new() -> Self {
         Self {
@@ -47,7 +50,7 @@ impl Default for FuturesTimerClock {
 impl Clock for FuturesTimerClock {
     #[cfg_attr(
         os_clock,
-        allow(clippy::disallowed_methods, reason = "gated on cfg(os_clock)")
+        expect(clippy::disallowed_methods, reason = "gated on cfg(os_clock)")
     )]
     fn now(&self) -> Duration {
         self.origin.elapsed()
@@ -60,7 +63,7 @@ impl AsyncClock for FuturesTimerClock {
 
     #[cfg_attr(
         os_clock,
-        allow(clippy::disallowed_methods, reason = "gated on cfg(os_clock)")
+        expect(clippy::disallowed_methods, reason = "gated on cfg(os_clock)")
     )]
     fn wait_async(&self, dur: Duration) -> Self::Wait {
         futures_timer::Delay::new(dur)

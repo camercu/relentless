@@ -85,7 +85,7 @@ where
     /// Panics, in debug builds only, if the injected [`Clock`](crate::clock::Clock) reports an
     /// elapsed reading below one it already reported — see
     /// [`call`](Self::call).
-    #[allow(clippy::type_complexity)]
+    #[expect(clippy::type_complexity, reason = "builder type-state parameters")]
     pub fn call_with_stats(self) -> (Result<C::R, RetryError<C::A, O>>, RetryStats) {
         let (result, stats) = self.run_with_wait(|clock, delay, last| {
             drop(last);
@@ -122,7 +122,6 @@ where
     ///
     /// # Panics
     /// Panics in debug builds if the injected clock moves backwards.
-    #[allow(clippy::type_complexity)]
     pub fn call_fallible(self) -> Result<C::R, FallibleRetryError<C::A, O, Cl::Error>> {
         self.call_fallible_with_stats().0
     }
@@ -140,7 +139,7 @@ where
     ///
     /// # Panics
     /// Panics in debug builds if the injected clock moves backwards.
-    #[allow(clippy::type_complexity)]
+    #[expect(clippy::type_complexity, reason = "builder type-state parameters")]
     pub fn call_fallible_with_stats(
         self,
     ) -> (
@@ -161,7 +160,7 @@ where
     W: Wait,
     Cl: Clock,
 {
-    #[allow(clippy::type_complexity)]
+    #[expect(clippy::type_complexity, reason = "builder type-state parameters")]
     fn run_with_wait<E>(
         mut self,
         mut wait: impl FnMut(&Cl, Duration, O) -> Result<(), (E, O)>,

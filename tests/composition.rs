@@ -40,7 +40,7 @@ fn parse_seed(raw_seed: &str) -> Result<u64, String> {
     parsed.map_err(|err| err.to_string())
 }
 
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "tests run natively, where the OS clock exists"
 )]

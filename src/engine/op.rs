@@ -70,7 +70,6 @@ pub enum Async {}
 // The items here are `pub` because public signatures mention them, and in a
 // private module so no other crate can name them: that is what seals
 // `Operation` and `Attempt`.
-#[allow(unreachable_pub)]
 mod sealed {
     use super::{Async, Attempt, Blocking, Operation, RetryScheduled};
     use crate::state::RetryState;

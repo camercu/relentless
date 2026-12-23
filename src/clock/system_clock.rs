@@ -24,7 +24,7 @@ pub struct SystemClock;
 impl Clock for SystemClock {
     #[cfg_attr(
         os_clock,
-        allow(clippy::disallowed_methods, reason = "gated on cfg(os_clock)")
+        expect(clippy::disallowed_methods, reason = "gated on cfg(os_clock)")
     )]
     fn now(&self) -> Duration {
         use std::sync::OnceLock;
@@ -42,7 +42,7 @@ impl Clock for SystemClock {
 impl SyncClock for SystemClock {
     #[cfg_attr(
         os_clock,
-        allow(clippy::disallowed_methods, reason = "gated on cfg(os_clock)")
+        expect(clippy::disallowed_methods, reason = "gated on cfg(os_clock)")
     )]
     fn wait(&self, dur: Duration) {
         std::thread::sleep(dur);

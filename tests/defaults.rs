@@ -404,7 +404,7 @@ fn free_function_and_default_policy_are_equivalent_for_basic_case() {
 }
 
 #[test]
-#[allow(
+#[expect(
     clippy::disallowed_methods,
     reason = "tests run natively, where the OS clock exists"
 )]

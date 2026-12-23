@@ -145,8 +145,6 @@ where
     F: Operation<Async>,
     Cl: AsyncClock,
 {
-    // Spelling the full type out is what this test checks.
-    #[allow(clippy::type_complexity)]
     future: DropStats<AsyncRun<F, C, S, W, Cl>>,
 }
 
@@ -175,7 +173,10 @@ fn sync_retry_type_is_nameable_from_crate_root() {
 /// `Retry<Async, ..>`.
 #[test]
 fn async_retry_type_is_nameable_from_crate_root() {
-    #[allow(clippy::type_complexity, clippy::needless_pass_by_value)]
+    #[expect(
+        clippy::needless_pass_by_value,
+        reason = "the test takes the builder by value to name its type"
+    )]
     fn assert_nameable<F, C, S, W, Cl>(retry: Retry<Async, F, C, S, W, Cl>) {
         let _ = retry;
     }

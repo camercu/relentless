@@ -22,7 +22,6 @@ pub use verdict::{Decision, IntoDecision, Verdict};
 
 // `pub` items in a crate-visible module: public bounds mention them, and no
 // other crate can name them, which seals `Decide` and `IntoDecision`.
-#[allow(unreachable_pub)]
 pub(crate) mod sealed {
     pub trait Sealed {}
 

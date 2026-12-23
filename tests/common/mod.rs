@@ -1,7 +1,6 @@
 //! Helpers shared by integration-test crates (`mod common;`).
 
-// Each test crate uses a subset of these helpers.
-#![allow(dead_code)]
+#![allow(dead_code, reason = "each test crate uses a subset of these helpers")]
 
 use core::cell::{Cell, RefCell};
 use core::future::Future;
