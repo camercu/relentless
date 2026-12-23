@@ -109,22 +109,31 @@ mod futures_timer_clock {
 
 #[cfg(feature = "embassy-clock")]
 mod embassy_clock {
+    use core::sync::atomic::{AtomicU64, Ordering};
     use core::task::{Context, Waker};
     use core::time::Duration;
-    use relentless::clock::{AsyncClock, EmbassyClock};
+    use relentless::clock::{AsyncClock, Clock, EmbassyClock};
 
     // A nonzero origin makes adding the largest relative delay overflow.
-    struct OneTick;
-    embassy_time_driver::time_driver_impl!(static DRIVER: OneTick = OneTick);
+    struct TickDriver(AtomicU64);
+    embassy_time_driver::time_driver_impl!(static DRIVER: TickDriver = TickDriver(AtomicU64::new(1)));
 
-    impl embassy_time_driver::Driver for OneTick {
+    impl embassy_time_driver::Driver for TickDriver {
         fn now(&self) -> u64 {
-            1
+            self.0.load(Ordering::Relaxed)
         }
 
         fn schedule_wake(&self, at: u64, _: &Waker) {
             assert_eq!(at, u64::MAX);
         }
+    }
+
+    #[test]
+    fn elapsed_time_tracks_the_driver_from_the_clock_origin() {
+        let clock = EmbassyClock::new();
+        assert_eq!(clock.now(), Duration::ZERO);
+        DRIVER.0.fetch_add(embassy_time::TICK_HZ, Ordering::Relaxed);
+        assert_eq!(clock.now(), Duration::from_secs(1));
     }
 
     #[test]
