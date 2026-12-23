@@ -5,29 +5,6 @@ from 0.19.0 back were written by semantic-release; later ones by
 cocogitto.
 
 - - -
-## v0.21.0 - 2026-12-23
-#### Features
-- (**clock**) support fallible blocking waits - (e6e15fc) - camercu
-#### Bug Fixes
-- (**clock**) round fractional timer requests up to whole ticks - (d337e89) - camercu
-- (**clock**) preserve request order for overlapping recorded waits - (f15567d) - camercu
-- (**clock**) saturate Embassy deadlines at the last tick - (5095bc8) - camercu
-- (**deps**) update url for RUSTSEC-2026-0592 - (0e86a15) - camercu
-- (**docs**) check feature-gated links with optional items absent - (1d4ce9e) - camercu
-- (**hooks**) check local commits with relative worktrees enabled - (51bb390) - camercu
-- (**just**) include untracked files in mutants-diff - (39072bf) - camercu
-- (**wait**) preserve exact nanoseconds for exponential doubling and identity - (d8d09a5) - camercu
-
-- - -
-
-## v0.20.0 - 2026-11-17
-#### Features
-- (**decision**) add some_or_abort for Result<Option<T>, E> polls - (c9ee6d3) - camercu
-#### Bug Fixes
-- <span style="background-color: #d73a49; color: white; padding: 2px 6px; border-radius: 3px; font-weight: bold; font-size: 0.85em;">BREAKING</span>(**clock**) stop std from adding embassy crates to consumer lockfiles - (21d8e40) - camercu
-
-- - -
-
 ## [0.19.0](https://github.com/camercu/relentless/compare/v0.18.5...v0.19.0) (2026-11-14)
 
 ### ⚠ BREAKING CHANGES
