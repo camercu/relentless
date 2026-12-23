@@ -190,11 +190,12 @@
 //! - `Aborted { last }` — the classifier rejected the outcome as fatal. On the
 //!   `.when` path `last` is the bare error `E`. `.until` never aborts.
 //!
-//! For a `Result<T, E>` operation, [`RetryError::last_error`] borrows the
+//! On `RetryError<E, Result<T, E>>`, [`RetryError::last_error`] borrows the
 //! error and [`RetryError::into_last_error`] takes ownership. With the default
 //! classifier or `.when`, every `Ok` returns immediately, so a failed run
-//! always has an `E`. Polling with `.until` or using a custom classifier can
-//! exhaust on `Ok` instead, in which case these helpers return `None`.
+//! always has an `E`. Polling with `.until` can exhaust on `Ok`, in which
+//! case these helpers return `None`. For a custom classifier with a different
+//! abort type, [`RetryError::into_last`] gives the whole outcome on exhaustion.
 //!
 //! ```
 //! use relentless::{clock::VirtualClock, retry};
