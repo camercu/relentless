@@ -78,7 +78,8 @@ The engine's one big idea: every completed outcome is sorted into a **verdict** 
 
 - `.when(|e| …)` — retry an `Err` while the closure says it is worth retrying;
   any other `Err` aborts, and an `Ok` returns. The classic "retry these errors"
-  knob. On failure, `last_error()` borrows the error and `into_last_error()`
+  knob. Return `RetryResult<T, E>` to preserve the distinction between abort
+  and exhaustion. On failure, `last_error()` borrows the error and `into_last_error()`
   returns `Some(E)` because every `Ok` returns immediately. Polling with
   `.until` can exhaust on an `Ok` and return `None` from those helpers.
 - `.until(|v| …)` — retry until an `Ok` value satisfies the closure; every other

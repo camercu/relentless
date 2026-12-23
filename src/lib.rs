@@ -196,7 +196,30 @@
 //! If the wait fails, [`FallibleRetryError::WaitFailed`] carries the clock error
 //! and the outcome the classifier chose to retry. No further attempt runs.
 //!
-//! On `RetryError<E, Result<T, E>>`, [`RetryError::last_error`] borrows the
+//! If your caller needs to distinguish an abort from exhaustion, return
+//! [`RetryResult<T, E>`](RetryResult) directly. It keeps the original error
+//! and the reason the run stopped, without an `expect` or a conversion.
+//!
+//! ```
+//! use relentless::{retry, RetryResult, SyncClock};
+//! use std::io;
+//!
+//! fn fetch(
+//!     mut read: impl FnMut() -> io::Result<String>,
+//!     clock: impl SyncClock,
+//! ) -> RetryResult<String, io::Error> {
+//!     retry(|_| read())
+//!         .when(|e| e.kind() == io::ErrorKind::TimedOut)
+//!         .clock(clock)
+//!         .call()
+//! }
+//! # let err = fetch(|| Err(io::ErrorKind::PermissionDenied.into()), relentless::clock::VirtualClock::new()).unwrap_err();
+//! # assert_eq!(err.stop_reason(), relentless::StopReason::Aborted);
+//! # assert_eq!(err.last_error().unwrap().kind(), io::ErrorKind::PermissionDenied);
+//! ```
+//!
+//! If the caller only needs the underlying error, the following helpers
+//! apply to `RetryError<E, Result<T, E>>`. [`RetryError::last_error`] borrows the
 //! error and [`RetryError::into_last_error`] takes ownership. With the default
 //! classifier or `.when`, every `Ok` returns immediately, so a failed run
 //! always has an `E`. Polling with `.until` can exhaust on `Ok`, in which
