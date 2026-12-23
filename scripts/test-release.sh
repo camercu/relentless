@@ -476,7 +476,19 @@ ci_case "first push of a repository" 1 refs/heads/main "$zero" "$tip"
 git -C "$work/ci" commit -q --allow-empty -m "feat: b"
 ci_case "new branch, good commit" 0 refs/heads/topic "$zero" "$(ci_rev HEAD)"
 ci_case "pull request, good commit" 0 refs/pull/1/merge "$zero" "$(ci_rev HEAD)" pull_request
-git -C "$work/ci" commit -q --allow-empty -m "bad subject"
+# Local commit checks also run in checkouts using relative worktree paths.
+# Keep origin/main behind the local main, as it is before a push.
+if git -C "$work/ci" worktree add -h 2>&1 | grep -q relative-paths; then
+    git -C "$work/ci" config core.repositoryformatversion 1
+    git -C "$work/ci" config extensions.relativeworktrees true
+    GIT_DIR="$work/ci/.git" GIT_WORK_TREE="$work/ci" \
+        ci_case "relative worktrees, good commit" 0 HEAD "$zero" HEAD
+    git -C "$work/ci" commit -q --allow-empty -m "bad subject"
+    ci_case "relative worktrees, bad commit" 1 HEAD "$zero" HEAD
+    git -C "$work/ci" config --unset extensions.relativeworktrees
+else
+    git -C "$work/ci" commit -q --allow-empty -m "bad subject"
+fi
 ci_case "new branch, bad commit" 1 refs/heads/topic "$zero" "$(ci_rev HEAD)"
 ci_case "push to main, bad commit" 1 refs/heads/main "$tip" "$(ci_rev HEAD)"
 ci_case "pull request, bad commit" 1 refs/pull/1/merge "$zero" "$(ci_rev HEAD)" pull_request

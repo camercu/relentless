@@ -10,9 +10,21 @@ set -euo pipefail
 
 zero=0000000000000000000000000000000000000000
 # check [range] — no range means the whole history.
-check() {
+check() (
+    # Pinned cog cannot open Git's relative-worktree extension. For the
+    # local hook only, give it the same commits in a temporary repository.
+    # The local range already uses the original merge base and HEAD.
+    if [ "$REF" = HEAD ] && git config --local --get extensions.relativeworktrees >/dev/null; then
+        local scratch
+        scratch=$(mktemp -d)
+        trap 'rm -rf "$scratch"' EXIT
+        unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR
+        git clone --quiet --shared --no-checkout . "$scratch"
+        if [ -f cog.toml ]; then cp cog.toml "$scratch/"; fi
+        cd "$scratch"
+    fi
     cog check "$@"
-}
+)
 
 if [ "$EVENT_NAME" = "pull_request" ]; then
     check "${PR_BASE}..HEAD"
