@@ -1,3 +1,5 @@
+allow-unwrap-in-tests = true
+
 # Reading the OS clock or sleeping on it panics on wasm32-unknown-unknown.
 # Each call must sit behind `cfg(os_clock)` (set by build.rs) and carry
 # `cfg_attr(os_clock, expect(...))`. `check-wasm` runs clippy for that target,

@@ -43,7 +43,7 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: just@${{ steps.tools.outputs.just }},cargo-deny@${{ steps.tools.outputs.cargo_deny }},cargo-nextest@${{ steps.tools.outputs.cargo_nextest }},typos-cli@${{ steps.tools.outputs.typos_cli }},taplo-cli@${{ steps.tools.outputs.taplo_cli }},cargo-semver-checks@${{ steps.tools.outputs.cargo_semver_checks }},cargo-llvm-cov@${{ steps.tools.outputs.cargo_llvm_cov }},cocogitto@${{ steps.tools.outputs.cocogitto }}
-      # `just lint` runs markdownlint-cli2 (npm) and actionlint (a Go binary),
+      # `just lint-all` runs markdownlint-cli2 (npm) and actionlint (a Go binary),
       # which the cargo-centric install-action above can't provide. Locally
       # they come from nix-shell; here from npm and the pinned release tarball.
       - uses: actions/setup-node@v7
@@ -81,7 +81,7 @@ jobs:
         with:
           tool: just@${{ steps.tools.outputs.just }},cargo-nextest@${{ steps.tools.outputs.cargo_nextest }}
       - name: Test feature combinations
-        run: just test test-all-features test-no-default test-alloc
+        run: just test-default test-all-features test-no-default test-alloc
 
   stable-advisory:
     name: Latest stable advisory

@@ -86,7 +86,9 @@ fn main() {
 
         // Simulate a transient error. After 3 attempts, set the flag to
         // trigger cancellation on the next attempt.
-        let mut n = counter.lock().unwrap();
+        let mut n = counter
+            .lock()
+            .expect("invariant: no thread panics while holding the counter");
         *n += 1;
         if *n >= 3 {
             flag.store(true, Ordering::Relaxed);

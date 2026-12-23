@@ -14,6 +14,10 @@ no_std_target := "thumbv7m-none-eabi"
 wasm_target := "wasm32-unknown-unknown"
 wasm_features := "alloc,gloo-timers-clock"
 benchmark_target := "retry_hot_paths"
+# Adjust for mutually exclusive or OS-specific features.
+features := "--all-features"
+locked := env("CARGO_LOCKED", "")
+
 warnings := "-D warnings"
 stable_toolchain := "+stable"
 
@@ -58,12 +62,16 @@ fmt-check-taplo:
 
 # Run every linter.
 [group('lint')]
-lint: fmt-check lint-clippy lint-typos lint-markdown lint-actions lint-deny
+lint-all: fmt-check lint-clippy lint-typos lint-markdown lint-actions lint-deny
+
+# Run clippy on all targets with warnings denied; extra args go to cargo.
+[group('lint')]
+lint *args:
+    {{cargo}} clippy --workspace --all-targets {{features}} {{locked}} {{args}} -- {{warnings}}
 
 # Run clippy on all targets and features with warnings denied.
 [group('lint')]
-lint-clippy:
-    {{cargo}} clippy --all-targets --all-features -- -D warnings
+lint-clippy: lint
 
 # Run clippy on latest stable (advisory).
 [group('lint')]
@@ -106,10 +114,16 @@ lint-deny:
     cargo deny check advisories licenses sources
     cargo deny check --exclude-dev bans
 
+# Run nextest, then doctests, with all features; extra args go to cargo.
+[group('test')]
+test *args:
+    {{cargo}} nextest run --workspace {{features}} {{locked}} {{args}}
+    {{cargo}} test --workspace --doc {{features}} {{locked}} {{args}}
+
 # Run tests on default features.
 [group('test')]
-test:
-    {{cargo}} nextest run
+test-default:
+    {{cargo}} nextest run {{locked}}
 
 # Run tests with all features.
 [group('test')]
@@ -259,10 +273,10 @@ public-api-check:
 # Check links with optional items absent, then leave the full API docs on disk.
 [group('build')]
 doc:
-    RUSTDOCFLAGS="{{warnings}}" cargo doc --no-default-features --no-deps
-    RUSTDOCFLAGS="{{warnings}}" cargo doc --no-deps
-    RUSTDOCFLAGS="{{warnings}}" {{cargo}} test --doc --all-features
-    RUSTDOCFLAGS="{{warnings}}" cargo doc --all-features --no-deps
+    RUSTDOCFLAGS="{{warnings}}" cargo doc --no-default-features --no-deps {{locked}}
+    RUSTDOCFLAGS="{{warnings}}" cargo doc --no-deps {{locked}}
+    RUSTDOCFLAGS="{{warnings}}" {{cargo}} test --doc --all-features {{locked}}
+    RUSTDOCFLAGS="{{warnings}}" cargo doc --all-features --no-deps {{locked}}
 
 # Run the hot-path benchmarks.
 [group('bench')]
@@ -333,7 +347,10 @@ pre-commit: check-tool-versions fmt-check lint-typos
 # Run the checks the push hook runs.
 [group('hooks')]
 pre-push: check-commits
-    RUSTFLAGS="{{warnings}}" RUSTDOCFLAGS="{{warnings}}" just lint-clippy test test-no-default doc test-doc-no-default
+    RUSTFLAGS="{{warnings}}" RUSTDOCFLAGS="{{warnings}}" just _pre-push-rust
+
+[private]
+_pre-push-rust: lint-clippy test test-default test-no-default doc test-doc-no-default
 
 # The commit-msg hook misses some: `git revert` and `git cherry-pick`
 # skip it.
@@ -352,13 +369,21 @@ ci-rtk:
 
 # Recipes `ci` runs with warnings denied. Named on one command line, so none
 # may take an argument: just would bind the next name to it.
-ci_recipes := "test test-all-features test-no-default test-alloc test-doc-no-default doc check-no-std check-wasm check-embassy check-consumer-lock check-msrv test-readme test-examples test-release test-tokio-clock test-futures-timer-clock test-allocation bench-no-run"
+ci_recipes := "test-default test-all-features test-no-default test-alloc test-doc-no-default check-no-std check-wasm check-embassy check-consumer-lock check-msrv test-readme test-examples test-release test-tokio-clock test-futures-timer-clock test-allocation bench-no-run"
 
-# Run the full CI gate.
+# Run the local Rust gate: format, clippy, tests, doctests, rustdoc.
+[group('ci')]
+check: fmt-check lint test doc
+
+# Run the full CI gate with a locked dependency graph.
 [group('ci')]
 ci:
-    just lint
-    RUSTFLAGS="{{warnings}}" RUSTDOCFLAGS="{{warnings}}" just {{ci_recipes}}
+    CARGO_LOCKED=--locked {{just_executable()}} _ci
+
+[private]
+_ci:
+    {{just_executable()}} check lint-all
+    RUSTFLAGS="{{warnings}}" RUSTDOCFLAGS="{{warnings}}" {{just_executable()}} {{ci_recipes}}
     -just coverage-text
 
 # Run build, tests, and clippy on latest stable (advisory).

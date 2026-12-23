@@ -82,6 +82,7 @@ mod sealed {
 
     // A generic Operation bound exposes supertrait methods even when this
     // module is private. Only the drivers can supply this token.
+    #[derive(Debug)]
     pub struct Dispatch;
 
     /// Only closures and the per-run observer adapter can drive attempts.

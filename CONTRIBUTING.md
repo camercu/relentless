@@ -50,10 +50,11 @@ local loop and stricter CI-oriented gates.
 
 For normal local work, the most useful commands are:
 
+- `just check`
 - `just build`
 - `just test`
 - `just fmt`
-- `just lint`
+- `just lint-all`
 - `just pre-commit`
 - `just pre-push`
 
