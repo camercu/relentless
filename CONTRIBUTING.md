@@ -97,9 +97,10 @@ test coverage gaps; CI runs it only on demand (`gh workflow run mutants.yml`).
 (default `origin/main`), and CI runs it on each pull request as a fast gate
 that changed code arrives with killing tests.
 `.cargo/mutants.toml` enables the host-testable clock-adapter features so
-feature-gated code is covered too. When reading results, note that mutants in
-`cfg`-gated code for other targets (the wasm-only `gloo` adapter, the
-non-atomic `SplitMix64::advance` fallback) cannot be killed on the host.
+feature-gated code is covered too. Host tests compile the Gloo adapter and
+check its time source and timeout conversion. Exercising the JavaScript
+timer itself requires a browser. Mutants in target-specific code such as
+the non-atomic `SplitMix64::advance` fallback cannot be killed on the host.
 Infinite-loop mutants (e.g. `should_stop -> false`) count as caught, not as
 timeouts: cargo-mutants runs the suite under nextest (`.cargo/mutants.toml`),
 whose slow-timeout (`.config/nextest.toml`) kills a hung test and fails the

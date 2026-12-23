@@ -79,7 +79,7 @@ mod virtual_clock;
 mod embassy_clock;
 #[cfg(feature = "futures-timer-clock")]
 mod futures_timer_clock;
-#[cfg(all(feature = "gloo-timers-clock", target_arch = "wasm32"))]
+#[cfg(any(test, all(feature = "gloo-timers-clock", target_arch = "wasm32")))]
 mod gloo_clock;
 #[cfg(feature = "tokio-clock")]
 mod tokio_clock;
@@ -93,7 +93,7 @@ pub use virtual_clock::{VirtualClock, VirtualWait};
 pub use embassy_clock::EmbassyClock;
 #[cfg(feature = "futures-timer-clock")]
 pub use futures_timer_clock::FuturesTimerClock;
-#[cfg(all(feature = "gloo-timers-clock", target_arch = "wasm32"))]
+#[cfg(any(test, all(feature = "gloo-timers-clock", target_arch = "wasm32")))]
 pub use gloo_clock::GlooClock;
 #[cfg(feature = "tokio-clock")]
 pub use tokio_clock::TokioClock;

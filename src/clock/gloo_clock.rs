@@ -36,16 +36,39 @@ impl<F: Fn() -> Duration> AsyncClock for GlooClock<F> {
     type Wait = gloo_timers::future::TimeoutFuture;
 
     fn wait_async(&self, dur: Duration) -> Self::Wait {
-        // `gloo`'s `sleep` helper panics past u32::MAX milliseconds, and
-        // anything above i32::MAX milliseconds (~24.8 days) reaches JS
-        // `setTimeout` as a negative number, which the platform clamps to an
-        // *immediate* fire. Saturate to the largest wait the platform can
-        // actually perform. A wait must never panic, and an immediately
-        // completing "wait" would violate the Clock contract.
-        const MILLIS_PER_SECOND: u64 = 1_000;
-        const MAX_TIMEOUT_MILLIS: u64 = i32::MAX as u64;
-        let millis = u32::try_from(ticks::for_wait(dur, MILLIS_PER_SECOND).min(MAX_TIMEOUT_MILLIS))
-            .expect("value clamped to i32::MAX fits in u32");
-        gloo_timers::future::TimeoutFuture::new(millis)
+        gloo_timers::future::TimeoutFuture::new(timeout_millis(dur))
+    }
+}
+
+// Values above i32::MAX reach JS setTimeout as negative delays, which can
+// fire immediately. Round up to milliseconds before applying that ceiling.
+fn timeout_millis(dur: Duration) -> u32 {
+    const MILLIS_PER_SECOND: u64 = 1_000;
+    const MAX_TIMEOUT_MILLIS: u64 = i32::MAX as u64;
+    ticks::for_wait(dur, MILLIS_PER_SECOND).min(MAX_TIMEOUT_MILLIS) as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Clock, GlooClock, timeout_millis};
+    use core::cell::Cell;
+    use core::time::Duration;
+
+    #[test]
+    fn reads_the_supplied_clock_on_each_call() {
+        let now = Cell::new(Duration::ZERO);
+        let clock = GlooClock::with_now(|| now.get());
+        assert_eq!(clock.now(), Duration::ZERO);
+        now.set(Duration::from_millis(1));
+        assert_eq!(clock.now(), now.get());
+    }
+
+    #[test]
+    fn rounds_partial_milliseconds_up_and_caps_at_the_js_limit() {
+        assert_eq!(timeout_millis(Duration::ZERO), 0);
+        assert_eq!(timeout_millis(Duration::from_nanos(1)), 1);
+        assert_eq!(timeout_millis(Duration::from_millis(1)), 1);
+        assert_eq!(timeout_millis(Duration::from_nanos(1_000_001)), 2);
+        assert_eq!(timeout_millis(Duration::MAX), i32::MAX as u32);
     }
 }

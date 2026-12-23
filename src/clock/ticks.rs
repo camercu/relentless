@@ -22,22 +22,8 @@ pub(super) fn elapsed(ticks: u64, hz: u64) -> Duration {
 
 #[cfg(test)]
 mod tests {
-    use super::{elapsed, for_wait};
+    use super::elapsed;
     use core::time::Duration;
-
-    const MILLIS_PER_SECOND: u64 = 1_000;
-
-    #[test]
-    fn millisecond_timers_round_up_only_partial_ticks() {
-        assert_eq!(for_wait(Duration::ZERO, MILLIS_PER_SECOND), 0);
-        assert_eq!(for_wait(Duration::from_nanos(1), MILLIS_PER_SECOND), 1);
-        assert_eq!(for_wait(Duration::from_millis(1), MILLIS_PER_SECOND), 1);
-        assert_eq!(
-            for_wait(Duration::from_nanos(1_000_001), MILLIS_PER_SECOND),
-            2
-        );
-        assert_eq!(for_wait(Duration::MAX, MILLIS_PER_SECOND), u64::MAX);
-    }
 
     #[test]
     fn elapsed_preserves_submicrosecond_ticks_and_large_second_counts() {

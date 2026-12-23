@@ -11,5 +11,5 @@ minimum_test_timeout = 30
 # Compile every host-testable feature-gated module into each run; without its
 # feature a module sits in cfg'd-out code where mutants compile identically to
 # baseline and trivially survive as false "missed". Covers the clock adapters.
-# (`gloo-timers-clock` is wasm-only and stays uncoverable on the host.)
+# Unit tests compile the Gloo adapter on the host, without calling JavaScript.
 additional_cargo_args = ["--features", "tokio-clock,embassy-clock,futures-timer-clock"]
