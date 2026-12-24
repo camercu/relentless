@@ -5,6 +5,15 @@ from 0.19.0 back were written by semantic-release; later ones by
 cocogitto.
 
 - - -
+## v0.21.0 - 2026-12-24
+#### Features
+- (**retry**) observe scheduled retries before waiting - (ef4ff09) - camercu
+- <span style="background-color: #d73a49; color: white; padding: 2px 6px; border-radius: 3px; font-weight: bold; font-size: 0.85em;">BREAKING</span>(**stats**) report which limits exhausted retries - (2360f58) - camercu
+#### Bug Fixes
+- (**retry**) restrict scheduling notifications to the drivers - (4f16608) - camercu
+
+- - -
+
 ## v0.20.0 - 2026-12-23
 #### Features
 - (**clock**) support fallible blocking waits - (e6e15fc) - camercu
