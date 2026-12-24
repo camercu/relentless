@@ -36,7 +36,8 @@ pub enum RetryError<A, O> {
         /// The abort payload chosen by the classifier.
         last: A,
     },
-    /// The stop strategy fired while the classifier still wanted to retry.
+    /// The stop strategy, timeout, or both prevented another retry.
+    /// Use the stats-returning methods to inspect [`crate::RetryStats::exhaustion_cause`].
     Exhausted {
         /// The outcome the classifier returned in `Verdict::Retry`.
         last: O,

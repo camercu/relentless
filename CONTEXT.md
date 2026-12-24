@@ -82,7 +82,7 @@ The rule that computes the delay before the next attempt.
 _Avoid_: backoff (one family of wait strategies), sleep strategy
 
 **Delay**:
-The duration the execution pauses between two attempts.
+The duration requested between attempts after timeout clamping. Actual waiting time can differ.
 _Avoid_: wait (as a noun for the duration), sleep, backoff interval
 
 **Jitter**:
@@ -114,13 +114,19 @@ _Avoid_: stop (reserved for the stop strategy), exit
 Termination because the stop strategy or timeout fired while the classifier still wanted to retry.
 _Avoid_: giving up, timed out
 
+**Scheduled retry**:
+A retry verdict that passed the stop and timeout checks. Its observer receives the classified outcome and clamped delay before waiting or yielding.
+
+**Exhaustion cause**:
+The stop strategy, the timeout, or both, as evaluated after the final attempt.
+
 **Retry stats**:
-The summary of one execution: attempts, total elapsed time, total delay and termination reason.
+The completed attempt count, elapsed time, requested delays for completed waits, termination reason and optional exhaustion cause.
 _Avoid_: metrics
 
 ## Event model
 
-Scenario walked: poll a job with `.decide`, `stop::attempts(20)`, exponential wait, `.timeout(30s)` and `.call_with_stats()`. (The hooks this walk once covered were removed, ADR-0012.) A second scenario walked the `RetryPolicy` reuse path.
+Scenario walked: poll a job with `.decide`, `stop::attempts(20)`, exponential wait, `.timeout(30s)`, `.on_retry()` and `.call_with_stats()` (ADR-0015). A second scenario walked the `RetryPolicy` reuse path.
 
 | Command | Events | Standard name | Code |
 |---|---|---|---|
@@ -142,13 +148,14 @@ Scenario walked: poll a job with `.decide`, `stop::attempts(20)`, exponential wa
 | Classify the outcome | Outcome returned; outcome retried; outcome aborted | | `Outcome::classify`, `When`, `Until`, `Verdict::{Return, Retry, Abort}`, `Decision::{Return, Retry}` |
 | Check the stop strategy | Stop strategy fired; timeout reached | tenacity `stop` | `Stop::should_stop` |
 | Compute the next delay | Delay computed; delay clamped to timeout | tenacity `wait` | `Wait::next_wait` |
+| Observe the scheduling decision | Retry scheduled | tenacity `before_sleep` | `.on_retry()`, `RetryScheduled` |
 | Pause for the delay | Delay elapsed | | `SyncClock::wait`, `FallibleSyncClock::try_wait`, `AsyncClock::wait_async` |
 | Read elapsed time | | | `Clock::now` |
 | | Execution returned | | `StopReason::Returned`, `Ok(R)` |
 | | Execution aborted | | `StopReason::Aborted`, `RetryError::Aborted` |
-| | Execution exhausted | tenacity `RetryError` | `StopReason::Exhausted`, `RetryError::Exhausted` |
+| | Execution exhausted | tenacity `RetryError` | `StopReason::Exhausted`, `RetryError::Exhausted`, `ExhaustionCause` |
 | | Blocking wait failed | | `StopReason::WaitFailed`, `FallibleRetryError::WaitFailed` |
-| | Execution terminated (any) | tenacity `retry_error_callback` | `.call_with_stats()`, `.call_fallible_with_stats()`, `RetryStats::{attempts, total_elapsed, total_wait, stop_reason}` |
+| | Execution terminated (any) | tenacity `retry_error_callback` | `.call_with_stats()`, `.call_fallible_with_stats()`, `RetryStats::{attempts, total_elapsed, total_wait, stop_reason, exhaustion_cause}` |
 | Inspect the failure | | | `RetryError::{stop_reason, last, into_last, last_error, into_last_error}` |
 | Advance a virtual clock | Virtual time advanced | | `VirtualClock::advance` |
 | Record the delays | Delay recorded | | `Recording::{new, waits, inner}` |
@@ -160,28 +167,30 @@ Automations (event → command):
 - Outcome retried → check the stop strategy.
 - Stop strategy or timeout fired → end with exhaustion.
 - Neither fired → compute the delay and clamp it to the remaining timeout.
-- Delay completed or zero → run another attempt.
+- Retry scheduled → notify the observer once, including for a zero delay.
+- Delay completed or zero → run another attempt unless the async execution is cancelled.
 - Blocking wait failed → report the clock error and retry outcome.
 
 Views:
 
 - **Retry state** (`RetryState`): attempt number, elapsed time, previous delay; read by the operation, stop strategy and wait strategy.
+- **Scheduled retry** (`RetryScheduled`) pairs the completed attempt number and elapsed time with the classified outcome and clamped delay.
 - **Retry stats** (`RetryStats`): read by the caller after `.call_with_stats()` or `.call_fallible_with_stats()`.
 
-Unmapped (plumbing, no domain verb): `Decide`, `IntoDecision`, `DefaultClassifier`, `ClosureClassifier`, `When`, `Until`, `Attempt`, `AsyncRun`, `DropStats`, `VirtualWait`, `RecordingWait`, combinator structs (`WaitCapped`, `WaitChain`, `WaitCombine`, `StopAny`, `StopAll`, `Wait*`/`Stop*` strategy structs), `RetryResult`, `SystemClock`, `prelude`.
+Unmapped (plumbing, no domain verb): `Decide`, `IntoDecision`, `DefaultClassifier`, `ClosureClassifier`, `When`, `Until`, `Attempt`, `Observed`, `AsyncRun`, `DropStats`, `VirtualWait`, `RecordingWait`, combinator structs (`WaitCapped`, `WaitChain`, `WaitCombine`, `StopAny`, `StopAll`, `Wait*`/`Stop*` strategy structs), `RetryResult`, `SystemClock`, `prelude`.
 
 ## Relationships
 
 - A **Retry policy** holds exactly one **Stop strategy**, one **Wait strategy**, one **Classifier** and at most one **Timeout**.
 - A **Retry policy** configures zero or more **Builders**; each **Builder** binds exactly one **Operation**.
-- A **Builder** holds exactly one **Clock**.
+- A **Builder** holds exactly one **Clock** and at most one retry observer.
 - A **Retry execution** runs one or more **Attempts**; each **Attempt** produces exactly one **Outcome**.
 - The **Classifier** turns each **Outcome** into exactly one **Verdict**.
 - A **Retry** verdict can lead to another **Attempt**, **Exhaustion** or a failed blocking wait.
 - A **Return** or **Abort** verdict ends the **Retry execution** immediately; the **Stop strategy** is not consulted.
 - A **Timeout** acts as an extra **Stop strategy** (OR'd in) and clamps the final **Delay**.
 - The **Clock** supplies both **Elapsed time** and every **Delay**.
-- Each **Retry execution** ends in exactly one **Termination** and produces one **Retry stats**.
+- Each completed **Retry execution** produces **Retry stats**. Dropping a pending async execution returns no stats.
 
 ## Example dialogue
 
@@ -190,9 +199,9 @@ Unmapped (plumbing, no domain verb): `Decide`, `IntoDecision`, `DefaultClassifie
 > **Dev:** "And when the job is `Failed`?"
 > **Domain expert:** "**Abort** verdict. The **Abort payload** is the failure reason, and the **Stop strategy** never runs: an abort ends the **Retry execution** at once."
 > **Dev:** "Suppose it stays `Pending` for 30 seconds and the **Timeout** is 30 seconds. Is that a separate termination?"
-> **Domain expert:** "No. A **Timeout** is an extra stop condition, so it ends in **Exhaustion**, the same as running out of **Attempts**. The **Delay** before the final **Attempt** is clamped so that attempt starts at the deadline."
-> **Dev:** "So `RetryStats` can't tell me whether the timeout or the attempt limit fired?"
-> **Domain expert:** "Not directly. Compare total **Elapsed time** with the **Timeout**. That gap is flagged below."
+> **Domain expert:** "Both limits can end the run with **Exhaustion**. The timeout also clamps the requested delay to the time remaining."
+> **Dev:** "Can I tell which limit fired?"
+> **Domain expert:** "Read `RetryStats::exhaustion_cause`. If the attempt limit and timeout both fired, it holds `Some(ExhaustionCause::Both)`."
 
 ## Flagged ambiguities
 
@@ -201,8 +210,8 @@ Unmapped (plumbing, no domain verb): `Decide`, `IntoDecision`, `DefaultClassifie
 3. **`last` means two things on `RetryError`.** `Aborted { last: A }` holds the abort payload, but `RetryError::last()` returns `None` for `Aborted`. A field and an accessor with one name disagree. Proposed: rename the `Aborted` field to `payload` (or `reason`). Open: breaking change.
 4. **`StopReason` covers non-stop terminations.** `StopReason::Returned` names a success, which the stop strategy never decided. "Stop" means both the stop strategy and any termination. Proposed: **Termination** for the concept; consider `TerminationReason` or `ExitReason`. Open.
 5. **Timeout vs deadline vs budget.** SPEC and source use all three for one value. Resolved in this glossary: **Timeout**. Prose fix only.
-6. **Timeout exhaustion is indistinguishable from attempt exhaustion** (SPEC 11.4.4). Not a naming problem, but the model has a "Timeout reached" event the code does not surface. Open: add `StopReason::TimedOut`?
-7. **Hook names mix patterns.** Resolved: the hooks were removed (ADR-0012).
+6. **Timeout and strategy exhaustion.** Resolved by `RetryStats::exhaustion_cause` (SPEC 4.3.6).
+7. **Hook names mix patterns.** The earlier hooks were removed (ADR-0012). The scheduling observer uses `.on_retry()` (ADR-0015).
 8. **Two state views with unparallel names.** Resolved: `AttemptState` was removed with the hooks (ADR-0012); only `RetryState` remains.
 9. **Operation vs op vs probe.** Source and ADRs use all three. Resolved: **Operation**; "probe" stays only for the README "inverted probe" pattern.
 10. **Return vs accept vs success.** README and the old `Predicate` docs said "accept"; enums say `Return`. Resolved: **Return**.

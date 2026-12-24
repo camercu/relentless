@@ -1213,8 +1213,9 @@ source; the only way it can silently misbehave is a non-advancing clock
 
 **11.4.5** The timeout cannot interrupt a running attempt or wait. The
 engine samples elapsed time immediately after the operation, before
-classification. Classifier and strategy costs, scheduling delays, oversleep
-and the final attempt can all extend wall time past the budget.
+classification. Time in the classifier, strategies and retry observer,
+scheduling delays, oversleep and the final attempt can all extend wall
+time past the budget.
 
 **11.4.6** (retired — the debug assertion for a timeout without a clock was
 deleted along with the state it guarded; a clockless timeout is no longer

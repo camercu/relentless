@@ -9,7 +9,7 @@
 
 use super::builder::Retry;
 use super::elapsed::Elapsed;
-use super::op::{Async, Attempt, Operation, RetryScheduled};
+use super::op::{Async, Attempt, Dispatch, Operation, RetryScheduled};
 use super::step::{Progress, Step, step};
 use super::{RetryError, RetryStats};
 use crate::clock::{AsyncClock, SystemClock};
@@ -234,12 +234,15 @@ where
                             total_wait: running,
                             last,
                         } => {
-                            this.op.notify_retry(RetryScheduled {
-                                attempt: *this.attempt,
-                                elapsed: post_elapsed,
-                                delay,
-                                outcome: &last,
-                            });
+                            this.op.notify_retry(
+                                Dispatch,
+                                RetryScheduled {
+                                    attempt: *this.attempt,
+                                    elapsed: post_elapsed,
+                                    delay,
+                                    outcome: &last,
+                                },
+                            );
                             drop(last);
                             *this.total_wait = running;
                             *this.previous_delay = Some(delay);

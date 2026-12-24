@@ -11,6 +11,7 @@ use core::future::Future;
 use core::pin::Pin;
 use core::task::{Context, Poll};
 use core::time::Duration;
+pub(super) use sealed::Dispatch;
 
 /// A retry scheduled by the engine, before the wait starts.
 ///
@@ -80,10 +81,17 @@ mod sealed {
     impl<T> Sealed<Blocking> for T {}
     impl<F: Future> Sealed<Async> for F {}
 
+    // A generic Operation bound exposes supertrait methods even when this
+    // module is private. Only the drivers can supply this token.
+    pub struct Dispatch;
+
     /// Only closures and the per-run observer adapter can drive attempts.
     pub trait SealedOp<M> {
-        fn notify_retry(&mut self, _event: RetryScheduled<'_, <Self as Operation<M>>::Output>)
-        where
+        fn notify_retry(
+            &mut self,
+            _: Dispatch,
+            _event: RetryScheduled<'_, <Self as Operation<M>>::Output>,
+        ) where
             Self: Sized + Operation<M>,
         {
         }
@@ -226,6 +234,17 @@ impl<F: Future> Attempt<Async> for F {
 ///     }
 /// }
 /// ```
+///
+/// A generic helper can run an attempt, but only the engine can dispatch
+/// a retry notification:
+///
+/// ```compile_fail
+/// use relentless::{Blocking, Operation, RetryScheduled};
+///
+/// fn replay<F: Operation<Blocking>>(op: &mut F, event: RetryScheduled<'_, F::Output>) {
+///     op.notify_retry(event);
+/// }
+/// ```
 pub trait Operation<M>: sealed::SealedOp<M> {
     /// The outcome an attempt produces.
     ///
@@ -256,7 +275,11 @@ where
     F: Operation<M>,
     H: FnMut(RetryScheduled<'_, F::Output>),
 {
-    fn notify_retry(&mut self, event: RetryScheduled<'_, <Self as Operation<M>>::Output>) {
+    fn notify_retry(
+        &mut self,
+        _: Dispatch,
+        event: RetryScheduled<'_, <Self as Operation<M>>::Output>,
+    ) {
         (self.observer)(event);
     }
 }

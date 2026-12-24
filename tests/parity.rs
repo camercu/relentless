@@ -335,6 +335,48 @@ fn parity_until_polling() {
     assert_parity(&scenario);
 }
 
+/// The scheduling decision uses the post-operation clock sample. Time spent
+/// observing it must neither change the requested delay nor cancel the retry.
+#[test]
+fn observer_sees_operation_time_and_the_delay_that_will_be_used() {
+    let clock = VirtualClock::new();
+    let work = common::ARBITRARY_DELAY;
+    let remaining = work * 2;
+    let budget = work + remaining;
+    let operation = |_| {
+        clock.advance(work);
+        None::<()>
+    };
+    let observe = |event: relentless::RetryScheduled<'_, Option<()>>| {
+        assert_eq!(event.elapsed, work);
+        assert_eq!(event.delay, remaining);
+        clock.advance(budget);
+    };
+
+    let policy = relentless::RetryPolicy::new()
+        .wait(wait::fixed(budget))
+        .timeout(budget);
+    let sync_run = policy
+        .retry(operation)
+        .on_retry(observe)
+        .clock(&clock)
+        .call_with_stats();
+    let async_run = block_on(
+        policy
+            .retry_async(|state| core::future::ready(operation(state)))
+            .on_retry(observe)
+            .clock(&clock)
+            .call_with_stats(),
+    );
+
+    assert_eq!(sync_run, async_run);
+    let (_, stats) = sync_run;
+    assert_eq!(stats.attempts, 2);
+    assert_eq!(stats.total_wait, remaining);
+    assert_eq!(stats.total_elapsed, work * 2 + budget + stats.total_wait);
+    assert_eq!(stats.exhaustion_cause, Some(ExhaustionCause::Timeout));
+}
+
 /// The last attempt finishes at the same instant in every case.
 /// Only the engine knows which checks fired.
 #[test]
