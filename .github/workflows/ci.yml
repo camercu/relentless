@@ -21,7 +21,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Parse .tool-versions
+      - &parse-tools
+        name: Parse .tool-versions
         id: tools
         run: |
           while read -r name version; do
@@ -65,6 +66,23 @@ jobs:
       - name: just ci
         run: just ci
 
+  macos:
+    # Keep this name in sync with the job filter in retry-macos.yml.
+    name: macOS tests
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - *parse-tools
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ steps.tools.outputs.rust }}
+      - uses: Swatinem/rust-cache@v2
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just@${{ steps.tools.outputs.just }},cargo-nextest@${{ steps.tools.outputs.cargo_nextest }}
+      - name: Test feature combinations
+        run: just test test-all-features test-no-default test-alloc
+
   stable-advisory:
     name: Latest stable advisory
     runs-on: ubuntu-latest
@@ -95,12 +113,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Parse .tool-versions
-        id: tools
-        run: |
-          while read -r name version; do
-            echo "${name//-/_}=${version}" >> "$GITHUB_OUTPUT"
-          done < <(grep -v '^#' .tool-versions | grep -v '^$')
+      - *parse-tools
       - uses: taiki-e/install-action@v2
         with:
           tool: cocogitto@${{ steps.tools.outputs.cocogitto }}

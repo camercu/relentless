@@ -1,0 +1,61 @@
+name: Retry unassigned macOS runner
+
+# A hosted runner can time out in the queue before any CI step starts.
+# Retry the same job at most twice. CI still has to pass on macOS arm64.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+
+permissions: {}
+
+jobs:
+  retry:
+    if: >-
+      ${{ github.event.workflow_run.conclusion == 'failure'
+          && github.event.workflow_run.run_attempt < 3
+          && github.event.workflow_run.head_repository.full_name == github.repository
+          && github.event.workflow_run.path == '.github/workflows/ci.yml'
+          && (github.event.workflow_run.event == 'push'
+              || github.event.workflow_run.event == 'pull_request') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      checks: read
+    steps:
+      # Never check out a PR or consume its artifacts with this token.
+      - name: Retry only a failed runner assignment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          EVENT: ${{ github.event.workflow_run.event }}
+        shell: bash
+        run: |
+          repo="repos/$GITHUB_REPOSITORY"
+          job=$(gh api "$repo/actions/runs/$RUN_ID/jobs?per_page=100" |
+            jq -r --argjson attempt "$ATTEMPT" '
+              select(.total_count == (.jobs | length))
+              | [.jobs[] | select(.conclusion != "success")]
+              | select(length == 1) | .[0]
+              | select(.run_attempt == $attempt and .name == "macOS tests"
+                  and .conclusion == "cancelled" and .runner_id == 0 and .steps == [])
+              | .id')
+          if [[ -z "$job" ]]; then exit 0; fi
+
+          # Manual cancellations can carry the same capacity warning.
+          reason=$(gh api "$repo/check-runs/$job/annotations" --jq \
+            '.[] | select(.annotation_level == "failure") | .message')
+          if [[ "$reason" != "The job was not acquired by Runner of type hosted even after multiple attempts" ]]; then
+            exit 0
+          fi
+
+          # Retrying an obsolete PR run could cancel its replacement.
+          latest=$(gh api --method GET "$repo/actions/workflows/ci.yml/runs" \
+            -f branch="$BRANCH" -f event="$EVENT" -F per_page=1 --jq '.workflow_runs[0].id')
+          if [[ "$latest" == "$RUN_ID" ]]; then
+            echo "Retrying macOS job $job after runner assignment failed on attempt $ATTEMPT"
+            gh api --method POST "$repo/actions/jobs/$job/rerun"
+          fi
